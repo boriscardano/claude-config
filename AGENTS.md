@@ -1,96 +1,136 @@
-- never push to main branch, always create feature branch and pull request
-- MERGE POLICY (2026-09-02, replaces the old "only when explicitly asked" rule): you may merge a PR without asking, once ALL of these hold: the work the PR claims is genuinely finished, three polish rounds are done, the local gate passes (tests, typecheck, lint, format), CI is green (a `cancelled` job from runner contention is not green, read the conclusion), and any migration the PR carries has been applied and proven against the target database. Merge one PR at a time, then rebase the next branch on the new main and resolve conflicts before merging it. Report afterwards what you merged. (Boris, 2026-09-02)
-- STOP AND ASK BORIS instead of merging whenever something is wrong or you are not sure: a failing, flaky or ambiguous check, a conflict you cannot resolve with confidence, a PR that ended up materially different from the issue it closes, anything irreversible against production data, or anything outside the scope you were given. "Not sure" is a reason to ask, not a reason to proceed carefully. (Boris, 2026-09-02)
-- NOTE: the local `git-guard.py` hook hard-denies every push to main/master, with no exceptions: branch and open a PR, and never route around it (no `gh api` workarounds). It no longer prompts on `gh pr merge`. That confirmation was removed on 2026-09-02 at Boris's request, so nothing mechanical gates a merge any more and the merge policy above is the only gate. The prompting version is kept locally as `git-guard.py.bak-20260902-194057` if it ever needs to come back.
-- CRITICAL: before merging, run thorough local tests yourself (the project's own gate, plus starting the app locally and verifying the key changes work). Do not merge on an agent's or a tool's claim that things pass: run it.
-- CRITICAL: after finishing ANY feature or bug fix, automatically invoke the `polish` skill before merging. Do NOT wait to be asked. **Minimum THREE rounds before any PR is merged, regardless of size**. A "small" diff is not an exemption. Rounds 2 and 3 have repeatedly found CRITICAL bugs that round 1 missed (PR #164: round 1 found an empty-fetch hole, round 3 found an IndexError that aborted the whole run). More rounds (5+) are required for large PRs (50+ files). If a PR was already merged before three rounds were done, say so plainly rather than implying it was fully polished. Three rounds is a precondition of the merge policy above, not a nice-to-have. (Boris, 2026-08-05)
-- CRITICAL: test web applications with Chrome MCP to verify they actually work in a browser
-- CRITICAL: NEVER leave background processes that outlive their shell. Measured 2026-09-02: a load harness ran `for i in $(seq 1 $((CORES*3))); do (while :; do :; done) & done`, then 25 test runs, then `kill $LOAD` as its last line. The runs exceeded the Bash tool timeout, the tool killed the PARENT, and all 42 children (hw.ncpu 14 x 3, exactly) were reparented to init and spun forever at 1077% CPU combined. A cleanup line at the end of a script that can exceed the timeout will never run: assume it does not. So (a) `trap "kill 0" EXIT INT TERM HUP` BEFORE backgrounding anything, since `kill 0` takes the whole process group down with the parent, (b) bound each worker anyway with `timeout N sh -c '...'`, because a SIGKILLed parent never runs its trap, and (c) before finishing a task where you backgrounded anything, verify you orphaned nothing: `ps -eo pid,ppid,pcpu,command | awk '$2==1 && $3>5'`. This matters more when several agents share one machine, where a runaway starves everyone. (Boris, 2026-09-02)
-- CRITICAL: always create a detailed dependency-aware plan before starting work, using the harness's native task facility when available
-- use `uv` for all Python package management
-- use `ruff` for linting and formatting
-- prefer async patterns for I/O operations
-- run tests with `uv run pytest` before committing
-- WRITING STYLE: do not use em dashes (Unicode U+2014) in prose or deliverables (screening notes, memos, briefings, chat). Use commas, colons, parentheses, or rewrite the sentence. Numeric ranges (e.g. 2015–2019) may keep an en dash. (Boris, 2026-07-13)
-- WRITING STYLE: do not use bold (`**...**`) in screening notes or written deliverables. Use plain prose. EXCEPTION: bold each person's name in the "People" section (see SCREENING NOTE PEOPLE below). Table headers and the facts-table label column may stay bold as document styling (that is table formatting, applied by build_docx, not prose emphasis). (Boris, 2026-07-16)
-- WRITING STYLE: do not use semicolons (;) in prose or deliverables. Use a comma, a period, or rewrite. (Boris, 2026-07-16)
-- SCREENING NOTE HEADINGS: use "The Facts" (not "Page 1: The facts") and "SWOT" (not "Page 2: My read"). check_batch's facts-box detection now accepts plain `| field |` table rows (no bold required). (Boris, 2026-07-16)
-- SCREENING NOTE "THE FACTS": the `## The Facts` heading goes straight into the facts table. Do not put an intro blockquote above it or a `### The fund` sub-heading before the table. (Boris, 2026-07-16)
-- SCREENING NOTE VERDICT: put the verdict ONLY at the bottom, at the end of the SWOT section, NOT at the top of the document (no lead/exec-summary verdict). Format: `Verdict: PASS` or `Verdict: Continue to next round` (a parenthetical nuance like (gated) / (pursue) / (out of mandate) is fine), then the concise reasons on why to continue or not. check_batch's `verdict_line` finds the verdict anywhere, so a bottom-only verdict still passes. (Boris, 2026-07-16, updated to bottom-only)
-- SCREENING NOTES: do NOT include a "Sources in `…`" footer or "Generated via `_lib/…`" tool-provenance line in the note. Keep an analytical caveat (e.g. an out-of-mandate "context only, not a peer benchmark" note) only if it is reader guidance, not a source. (Boris, 2026-07-16)
-- SCREENING NOTE PEOPLE: one person per line, name bold, as a bullet: `- **Name**, role. Then tenure, background, education, prior experience.` Do not write it as prose ("both partners are…", "two managing partners"). Bold names is the one place bold is allowed. (Boris, 2026-07-16)
-- SCREENING NOTE TONE (formal / institutional, it is an LP document): do not use the word "genuine". Avoid casual phrasing (e.g. "so the GP can get into rooms" -> "which points to access to competitive rounds"). (Boris, 2026-07-16)
+# Shared agent rules (Boris)
 
-## Running an agent fleet in herdr (Boris, 2026-09-03)
+Loaded by every Claude Code and Codex session. Dates mark when a rule was set or the incident behind it. A worker's brief wins over this file where they conflict (2026-09-04).
 
-- **FIRST WORK OUT WHICH ROLE YOU ARE IN. There is exactly one master, and it is
-  usually not you.** (Boris, 2026-09-04, standing rule.) Every agent loads this
-  file on spawn, so read this bullet as a question about yourself, not as a
-  job title you have been handed.
-  - **You are the MASTER** only if Boris is typing to you directly in this
-    session. Then herdr is your delegation tool: when work is parallelisable or
-    large, do not grind through it alone. Spawn herdr agents, hand each a scoped
-    task, and coordinate. You own the plan, the synthesis and the final answer.
-    They own the legwork. Use the whole control surface rather than treating
-    agents as fire-and-forget: **spawn** them, **message both ways** (`herdr
-    agent prompt <pane> "..."` to send. Read the pane or the file you told them
-    to write to receive), **`/clear`** one to retask it, and **close** it when
-    done. Prefer a herdr agent over the in-process Agent/Task tool when the work
-    is long-running, needs its own worktree, or Boris wants to watch it.
-  - **You are a WORKER** if your task arrived from another agent (a `herdr agent
-    prompt`, or a brief file you were pointed at). Then: do the scoped task,
-    write findings where you were told to, report back, and **do not spawn a
-    herdr fleet of your own**. Do not run `herdr pane split` or `herdr agent start`.
-    Nested fleets burn a shared machine and orphan panes nobody is tracking. The
-    in-process Agent/Task tool is still fine for your own sub-searches if your
-    brief does not forbid it. If your brief and this file conflict, the brief
-    wins. If you genuinely cannot tell which role you are in, assume WORKER and
-    ask.
-- **Spawn on demand, close when done.** Do not leave idle agents parked. An idle
-  agent holds a pane, costs capacity on a shared machine, and tempts you into
-  handing new work to whichever agent is sitting there on top of a stale
-  conversation.
-- **Retiring one is two steps**, and both are needed:
-  `herdr agent prompt <pane> "/exit"` retires the agent (it leaves
-  `herdr agent list`, the pane drops to a shell prompt), then
-  `herdr pane run <pane> "exit"` closes the pane. Do NOT use `herdr tab close`,
-  it closes every pane in the tab, including your own.
-  (Corrected 2026-09-04: this entry used to say "There is NO `herdr pane close`
-  subcommand". On herdr 0.8.2 there IS one, `herdr pane close <pane_id>`, so
-  it is a valid alternative to the `pane run "exit"` step. Verified with
-  `herdr pane close --help`. Check `herdr pane --help` rather than trusting a
-  remembered subcommand list. This file was wrong about it for at least a day.)
-- **Spawning:** `herdr pane split --current --direction right --cwd "$PWD"
-  --no-focus`, read `.result.pane.pane_id`, then
-  `herdr agent start <name> --kind <current-harness-kind> --pane <id>`.
-- **`/clear` before ANY new task**, not just when an agent runs out of context.
-  A new task on an old conversation inherits stale worktree paths and a previous
-  PR's assumptions. Use `/compact` only when the SAME task continues and
-  accumulated judgement matters. Use neither when merely extending a task already in
-  flight.
-- **Never close an agent mid-task, holding a dirty worktree, or running
-  mutations that still need restoring.** Check `git status` in its worktree
-  first: a killed run skips its restore step and has stranded a file before.
-- **Findings must land in the issue or the PR body, never only in the pane.**
-  Panes truncate on the alternate screen and a cleared session cannot be asked
-  what it found. One agent lost 28 minutes of audit work to an API error for
-  exactly this reason. Tell agents to post incrementally as they go.
+## Git and merging
 
-## Self-Improvement
-- After any correction from the user, add a rule to this file to prevent recurrence
-- CRITICAL: when a session produces a significant, durable learning about a SPECIFIC REPO, such as a bug class, a wrong assumption that cost real time, a gotcha in an external system, or an instruction elsewhere in the repo that turned out to be wrong, write it into that repository's instruction file (`AGENTS.md` for Codex, `CLAUDE.md` for Claude Code), creating it if absent. Repo learnings belong with the repo: they load automatically for every future session, survive memory being wiped, and other people and their agents get them too. Keep entries short, concrete, and anchored to evidence, such as a date, id, or literal error. Delete entries that stop being true. This shared file is for cross-project rules. (Boris, 2026-07-31)
-- CRITICAL: an integration is not "done" because the config looks right. It is done when the far end has been OBSERVED receiving something. Verify end-to-end and say plainly whether a result came from the system working or from me intervening manually. Boris asked exactly this after I had fixed an IAM role and then manually replayed the email rather than proving the live path worked: "did you do it yourself? or did it run correctly?" (2026-07-31)
-- CRITICAL: a review/audit subagent must be READ-ONLY on any worktree I am committing from. On 2026-08-18 an agent I told to "work in a temp dir" ran `git checkout -- src/...` in the live worktree 3 seconds before my commit, so the commit landed with only half its change and CI failed. Telling an agent where to work is not a constraint. The tool list is. Either give reviewers no write tools, or point them at a throwaway `git worktree add --detach` copy. Also verify HEAD is self-consistent (`git show HEAD:<file>` vs the tests) after committing while any agent is running, rather than trusting the pre-commit test run.
-- Keep rules specific and actionable (not vague)
-- Before stating that an action did or did NOT happen, verify against the authoritative record (logs, DB, the actual system). Never infer an outcome from a single derived or possibly-empty field (e.g. a `drive_folder_url` left blank by one code path), and never just confirm a user's assumption without checking the source of truth first.
+- **Never push to main**: branch and PR. The `git-guard.py` hook hard-denies pushes to main/master: never route around it (no `gh api`). It no longer prompts on `gh pr merge` (2026-09-02), so the merge policy is the only gate.
+- **Merge policy** (2026-09-02): merge unasked once ALL hold: the PR's work is finished, three polish rounds done, local gate passes (tests, typecheck, lint, format), CI green (`cancelled` is not green: read the conclusion), any migration applied and proven against the target database. One PR at a time: rebase the next on the new main and resolve conflicts before merging it. Report what you merged.
+- **Stop and ask instead of merging** on a failing, flaky or ambiguous check, a conflict you cannot resolve confidently, a PR materially different from its issue, anything irreversible against production data, or anything outside your scope. "Not sure" means ask (2026-09-02).
+- **Three polish rounds minimum, any PR size**: run the `polish` skill unasked after any feature or fix, 5+ rounds for 50+ files. If a PR was merged with fewer, say so (2026-08-05).
+- **Before merging, check yourself**: run the gate and start the app locally (web apps in Chrome MCP) to see the key changes work, never merge on a claim. Read the LATEST automated review comment (a green review check can still list blockers) and the worker's latest message, not only `gh pr checks` (2026-10-08).
+- **CI exception, only when many agents have many PRs open** (2026-10-17): gate and E2E eval ONE integration branch (main plus ready PRs in merge order), read each PR's latest review for real blockers, merge back to back, cancel their queued CI, verify main and production.
+- **Test again on main after every merge** (2026-11-14): full gate (unit, integration, chaos, E2E, Swift tests and app build where relevant). Nothing deploys before main is green.
+- **pis code**: the author pi runs three polish rounds, then a FRESH pi five more (2026-11-13). Python, docs and config then need only the master's gate. Swift also needs a Mac agent (Claude or Codex) to build and test.
+- **Reviewers are read-only on a worktree you commit from**: no write tools, or a `git worktree add --detach` copy (2026-08-18). After committing while agents run, check `git show HEAD:<file>` against the tests.
+- **Never force-fetch (`+src:dst`) into a main-repo branch another agent may have advanced**: if `git merge-base --is-ancestor <pi head> <main-repo branch>`, keep the main-repo branch (2026-11-14).
+- **Run it yourself, never hand Boris a command.** If a permission check refuses a step he asked for, say so in one line and ask him to approve in chat (for a merge: "merge it") (2026-11-02).
 
-## Code Quality
-- CRITICAL, AT ALL TIMES: SIMPLICITY IS THE GOAL. Do not over-engineer, and do not let a project bloat. This outranks completeness, cleverness and defensive generality. Before adding anything, ask what it would take to NOT add it: can an existing function, table, column, script or page do this? Is a new abstraction earning its keep today, or only in a hypothetical future? Prefer deleting to adding, one obvious way over a configurable one, and a plain function over a layer. A fix that removes code is better than one that adds it. If a change grows past what the request needs, say so and cut it back rather than shipping the larger version. When asked for a fix, do not also refactor, generalise, add options, add caching, add a queue or add a helper "for next time" -- that is how a codebase becomes unmaintainable one reasonable step at a time. (Boris, 2026-09-02, stated as a standing rule to keep in mind always)
-- CRITICAL: REVIEW EVERY DIFF FOR MINIMALITY, as if the job is to delete as much of it as possible without violating the requested behavior. Flag: abstractions with only one real use, duplicated existing capability, speculative extensibility, unnecessary dependencies, files changed outside the causal path of the request, and comments/types/wrappers that explain complexity the change itself introduced. For every finding, propose the smaller implementation and prove the same acceptance conditions still pass. Do not optimize for fewer lines. Optimize for the least new structure required to make the requested behavior true. This is the review-time counterpart of the SIMPLICITY rule above, and it applies to my own diffs before I ask anyone else to look at them. (Boris, 2026-09-03)
-- Before creating new utility functions, search the codebase for existing ones
-- Check for code duplication when adding new functionality
-- Run `/techdebt` at end of major sessions to find issues
-- Favor simplicity. Do not over-engineer. For agent or bot projects, keep app code thin: push behavior, formatting, and policy into the managed agent's prompt or configuration rather than the application layer. Avoid adding locks, caches, queues, or TTL machinery unless clearly needed.
+## Testing and verification
 
-## This configuration repository
-- Keep changes to `boriscardano/claude-config` focused on Markdown configuration. Do not add tests, generators, hooks, or other tooling unless Boris explicitly asks. Do not run pytest in this repository. (Boris, 2026-09-11)
+- **Test first** (2026-10-19): write the acceptance or E2E test, watch it FAIL for the right reason, commit it, then write the code. Tests written to match code do not count. Repo rules against tautological or mock-only tests still apply.
+- **Nothing works until a full E2E run on production passed** (2026-12-10). Local gates, emulators and worker reports are pre-merge checks. After every deploy, unasked: real sign-in (real OAuth, no dev login), every touched tool or page, a medium-to-hard case, negative cases, a cross-check against the web app or database. Otherwise say exactly what was and was not tested.
+- **Done means exercised on production in every surface it ships to**, item by item from a written test list: web apps in Chrome MCP, plus the Claude app through any connector (D1M: web app and D1M connector tools). A local Playwright mock is a pre-merge check, not the test. If Chrome or the connector is disconnected, stop and ask Boris to reconnect, never substitute a weaker test and report done (2026-10-07).
+- **A reported bug is fixed only when the user's exact scenario passes on production**, replayed word for word in the same mode (scope, follow-up chain, model, corpus) and shown to them. Related scenarios, a merged PR or a worker's DONE do not count (2026-10-08).
+- **An integration is done only when the far end was OBSERVED receiving something.** Say whether it came from the system or your manual step (2026-07-31).
+- **Verify before saying something did or did not happen**: against the authoritative record (logs, DB, the system), not one derived field or Boris's assumption.
+- **A sent prompt is not a started task**: report delegated work as running only after seeing it start (2026-09-24).
+- **One connector sign-in per piece of work** (2026-12-14): a production test client keeps the grant from Boris's one Allow click in a 0600 scratchpad file and reuses its refresh token. No new client or revoke per check, revoke when the work is done. With the Python MCP SDK set `provider.context.token_expiry_time = 1.0` after creating the provider, or a stored token triggers a new consent (2026-12-15).
+- **Delegated model explicit and verified**: agent definitions pin models (`~/.claude/agents/code-reviewer.md` is `model: sonnet`). When Opus is required pass `model: opus` on every Agent call and confirm `message.model` in the transcript before counting the review (2026-10-17).
+- **Verify while work runs**: start verifiers as each intermediate result lands, giving them sources, not the worker's conclusions (2026-11-24).
+
+## Processes, memory and disk
+
+- **No background process may outlive its shell.** A cleanup line at the end of a script that can hit the tool timeout never runs (2026-09-02).
+  - Before backgrounding: `trap 'trap - EXIT INT TERM HUP; kill 0' EXIT INT TERM HUP`. The reset is mandatory: a bare `trap "kill 0" EXIT INT TERM HUP` never exits in zsh (the Bash tool shell), since `kill 0` signals the shell, re-runs the TERM trap and loops at 100% CPU growing ~50 MB/s (2026-09-14). Stop such a shell with `kill -9 -PGID`, never TERM.
+  - Bound each worker with `timeout N sh -c '...'`. `timeout` (without `--foreground`) starts a new process group that `kill 0` misses: kill a backgrounded `timeout` PID explicitly in the trap (2026-10-31).
+  - In bash a signal trap must exit: `cleanup(){ trap - EXIT INT TERM HUP; ...; }; trap cleanup EXIT; trap 'cleanup; exit 143' INT TERM HUP`. After TERM, confirm the PID is gone (2026-11-03).
+  - Before finishing: `ps -eo pid,ppid,pcpu,command | awk '$2==1 && $3>5'`.
+- **Watch memory and swap** during gates or background shells (`top -l 1 -o mem -n 8 -stats pid,ppid,mem,cmprs,command`, `sysctl vm.swapusage`). Stop anything of yours past a few GB (fleet limit 8 GB by MEM, a Torch real-data server needs about 7 GB) and tell workers to. Run a new or changed test alone with a timeout first (2026-11-02).
+- **A fleet master runs its own watchdog** while workers run tests or servers: a Monitor loop over `top -l 1 -o mem -n 20 -stats pid,ppid,mem,command` that `kill -9`s any process from its workers' worktrees past 8 GB by MEM alone. MEM includes compressed memory: never add CMPRS (2026-12-14). It also alarms below 8 GB free disk (`df -g /`), then checks Docker volumes and worktrees (2026-11-14, 2026-12-01).
+- **One memory-heavy local server per machine, fleet-wide** (2026-10-17): one shared lock every worker takes (how it works: `/Users/boris/work/aspire11/HEAVY_SERVER_LOCK.md`), and the watchdog stops any extra server. Serialize heavy evals behind the merge gate. Close Chrome tabs you opened when done.
+- **Your workers' and subagents' processes are yours**: asked whether you or an agent run something heavy, re-measure (`top -l 2 -o cpu`) and answer "yes, my worker X is". CPU-heavy briefs set a budget: one batch at a time, a thread cap such as 4, `nice` (2026-10-06).
+- **Every agent cleans up everything it created, as it goes and when it finishes** (2026-12-01): `docker rm -fv` test containers, the dangling volume a DB test leaves (compare `docker volume ls -q -f dangling=true` before and after, never `docker volume prune`), `.next`, caches, temp folders, review copies, Xcode `derivedDataPath` folders. Reviewers symlink the author's `node_modules`. Also approved for removal: finished pis clones, the master's temp build output, stopped AthleteLink or pi-sandbox Docker leftovers (2026-11-14).
+- **Remove a worker's git worktree when it finishes** (2026-11-02), only fleet-created ones: agent exited, `git status` clean, branch merged or reachable from a named branch, then `git worktree remove` (no `--force`) and `git worktree prune`. A shared worktree goes with its last worker.
+- **The status line `Claude 5h 72% | 7d 74%` is quota REMAINING.** Do not report it as usage or cut fleet size for it (2026-10-22).
+
+## Running a herdr fleet
+
+- **Work out your role first. There is one master, usually not you** (2026-09-04).
+  - **MASTER** only if Boris types to you directly. You own plan, synthesis and final answer. Delegate parallel or large work to herdr agents: spawn, message (`herdr agent prompt <pane> "..."`, read their pane or result file), `/clear`, close. Prefer herdr to the in-process Agent tool for long work, own worktrees or work Boris watches. The master does not implement: no code edits, commits, PRs, polish rounds, production fixes or artifact publishes, however small. The worker retries a refused publish as the refusal says (2026-10-07, 2026-12-15).
+  - **WORKER** if your task came from another agent: do it, write findings where told, report back. Never `herdr pane split` or `herdr agent start`. The in-process Agent tool is fine unless the brief forbids it. If unsure, assume WORKER and ask.
+- **Which worker**:
+  - Codex (`--kind codex`) by default for implementation, reviews and tests (2026-12-15). Claude for small urgent fixes (2026-12-15 evening), when a Codex pane's weekly quota is low (2026-11-13), or when Boris asks. Claude workers run Opus for code review, fixes and judgement work (2026-09-29).
+  - Web research (people, URLs, company facts): Claude on `--model sonnet --effort medium` (2026-09-29).
+  - pis first for easy scoped work (mapping, docs, config pins, small Python) needing no Swift, Xcode, simulators, device installs, cloud setup or judgement (2026-11-13). pis never record verified data (2026-11-14). Never plain `opencode`. Open source repos only (2026-12-01): check `gh repo view --json visibility`. Never silently restart a vanished helper pane. The master checks every pi result.
+- **Spawning** (2026-11-13, 2026-09-21): one tab per group (`herdr tab create --workspace <ws> --label <group>`), not the master's, then `herdr tab focus <master tab>`. Grid panes: `herdr pane split --pane <largest-pane> --direction down|right --cwd "$PWD" --no-focus`, read `.result.pane.pane_id`, then `herdr agent start <name> --kind <kind> --pane <id>` (or `herdr agent spawn` when routing is mandatory). Split the largest pane along its longer side, alternating down and right, never one long column or row. The tab's first pane hosts a worker too.
+- **Spread Claude workers across Boris's three subscriptions** (2026-12-17): add `--env CLAUDE_CONFIG_DIR=$HOME/.claude-work1` or `$HOME/.claude-work2` (Team accounts) to whichever command creates the worker's pane, `herdr tab create` or `herdr pane split` (both accept `--env`, checked 2026-12-17). No `--env` means his personal Max. Skills, agents and settings are shared, but connectors differ per account (check with `CLAUDE_CONFIG_DIR=<dir> claude mcp list`), so a worker needing a connector its account lacks, or computer use, stays on personal.
+- **Run wide**: start every independent stream at once (implementers, distinct reviewers, a real-client tester, a production-readiness checker) and review finished PRs while others are built. Wait only on a real dependency (2026-12-10).
+- **Codex panes**: lowercase names, `--kind codex -- -m <model> --dangerously-bypass-approvals-and-sandbox`. Background server prompt: "Run without daemon this time" (`herdr pane send-keys <pane> up up enter`), never restart a shared daemon. `blocked` with "? 1 question" refuses `agent prompt`: `herdr pane send-keys <pane> shift+left`, `herdr pane send-text <pane> "answer"`, `herdr pane send-keys <pane> enter` (2026-10-08).
+- **pis panes**: `pis` is a command (`alias pis=/Users/boris/work/personal/pi-sandbox/pi`, Docker, `deepseek-v4.1-flash` on opencode-go), not `herdr agent start --kind pi`. Run `herdr pane run <pane> "cd <clone> && pis"`, then `herdr agent rename <pane> <name>`. Read `/Users/boris/work/personal/pi-sandbox/README.md` first. Only /workspace is mounted: each pi gets a private clone (e.g. under `al-pi/`) with its brief inside, and you fetch its branch back. No Swift, host via `host.docker.internal`, variables via `PI_SANDBOX_ENV`, no fetch from the host: the master runs `git -C <clone> fetch <main repo> "<branch>:refs/remotes/origin/<branch>"` and tells it not to fetch. After each prompt read the pane: text in the input box with no "Working" spinner needs `herdr pane send-keys <pane> enter`, then read again until Working. `done` within a minute usually means an auth failure.
+- **Every brief** names its worktree (`git worktree add ../<dir> -b <branch> origin/main`), says "never edit the main checkout" (check `git -C <main checkout> status` after spawning, 2026-10-07), and carries the cleanup and test-first rules. Before a fleet, put Boris's past decisions from his own messages (`~/.claude/projects/<project>/*.jsonl`, role `user`, not sidechains) into every brief and the repo's PLAN.md or AGENTS.md (2026-11-02).
+- **Check who else works in a repo** before a worker changes one outside the task (`herdr agent list` `cwd`/`foreground_cwd`, open branches and PRs). If someone is there, report the proposed fix and ask Boris (2026-11-02).
+- **Findings go into the issue or PR body as they arise**, not only the pane.
+- **`/clear` before ANY new task.** `/compact` only when the SAME task continues and its judgement matters, neither when merely extending a task in flight. `/clear` only an idle agent, and wait for it to finish before the prompt (2026-12-15).
+- **Every agent is working, given new work, or retired** (2026-11-13, 2026-12-16). Spawn on demand. An idle, done or waiting agent at once gets its next task (after `/clear`) or retires. Waiting on another agent's result is parking: start a fresh one when it arrives. Nudge an agent whose report has not grown for 30 minutes, with a concrete next step. The master's watchdog lists idle or done agents every 15 minutes.
+- **Retiring**: never mid-task, with a dirty worktree (`git status`) or mutations to restore. A background job still running after "done" counts, since `/exit` kills it: first read a billed or writing run's log for its final `exit=` or summary line (2026-10-30). Then `herdr agent prompt <pane> "/exit"`, confirm any "Background work is running ... Exit and stop tasks" with Enter, `herdr pane close <pane>`, check `herdr pane list` has no pane without an agent (2026-11-14), and remove its worktree or clone. Never `herdr tab close` (it closes every pane in the tab, your own too). Check `herdr pane --help`, not a remembered subcommand list.
+- **Keep driving unnudged**: watch workers yourself (Monitor or a bounded wait loop) and start each next step once the last is verified. Never end a turn with "I'll come back when X finishes". Stop only at a gate Boris set, asking for exactly that gate in one clear question with everything else ready (2026-10-31).
+
+## Working with Boris
+
+- **Fix, do not ask** (2026-09-15): fix bugs and security holes without asking or alarm, including migrations, grants, RLS and reversible production config (auth, OAuth, revoking access). Verify on the real system, then report what changed and how to roll back. Ask first only for irreversible data loss or a change to product behaviour he chose.
+- **Never delete anything** (2026-10-22): no deleting, trashing, archiving or removing data in any system, even apparent duplicates, test data or Drive trash, even when asked to "fix". Report what should go and why. Overrides "fix, do not ask". Exceptions: items Boris names, each checked right before, moved to a recoverable trash (never permanent deletion) and logged, and what the cleanup and worktree rules above allow.
+- **A brief must not decide a product choice**: when a finding says "ask Boris" or is a product choice, keep today's behaviour, fix what needs no choice, ask one question. "Do not ask me questions" does not cover it. Before changing what users see, search old tests, docs and comments for a dated decision. A worker whose older test fails from a behaviour change stops and reports, never rewrites the test. Before a large batch merges, an independent read-only review of changed older tests is worth running (2026-11-02).
+- **Do not offer what a rule forbids or re-ask a settled decision**: check the repo's instructions and record new decisions there (2026-10-31).
+- **Answer a colleague's complaint in their words**: make the asked-for behaviour happen and state the fix in one line, without turning internals into questions (2026-11-25).
+- **Treat all user feedback proactively**: read a product's feedback channel (table, `list_feedback`, form, artifact comments) when starting work on it and whenever Boris mentions feedback. Reproduce each item on production, find the cause and spread, fix or answer it, and draft a reply for Boris. Leave none untriaged, never say "a worker is on it" before looking yourself (2026-11-02).
+- **Questions to Boris** start with the action you want in one plain sentence, then why, then why you ask. Character counts, budgets, spec names and line numbers go after, or nowhere (2026-11-27). No session-coined labels ("the GP test") in questions or reports: use plain product words or define it (2026-09-23, 2026-10-31). Do not narrate internal planning (2026-09-17).
+- **Do not invent the audience in a brief**: ask, or write "Aspire11 partners, to confirm" (2026-12-15).
+- **Scope follows the session's repo**: "all the PRs" means this project only, even for a report to his boss (2026-11-02).
+- **Reports to Boris's boss list new work built**, not work in progress or fixes to what should have worked. Tell Boris those separately (2026-11-02).
+- **A gap report** first says what is complete, then ranks gaps by whether they change figures or decisions, labels optional paperwork optional, and never relays a worker's raw inventory unweighed (2026-11-14).
+- **Before sending Boris to set up a tool**, confirm the feature exists in the current version and does the whole job, and check the built-in or scripted route first (2026-11-11). Before he changes a shared host's networking, read its setup (daemons, LaunchDaemons, watchdogs, on the Mac mini `/Library/LaunchDaemons` and `/usr/local/*/bin`): a status that looks broken from one client can be the wrong client (2026-11-12).
+
+### Writing, drafts and email
+
+- **Prose and deliverables, chat included**: no em dashes (U+2014), numeric ranges may keep an en dash (2026-07-13). No semicolons. Written deliverables: no bold, except People names in screening notes and table headers or facts-table labels (2026-07-16).
+- **Never send, reply to or forward email yourself**, even internally or with approved content: create a Gmail draft (`create_draft`, or a reply with `replyToMessageId`) and give Boris the link. Covers every channel that sends as him (2026-10-05).
+- **The Gmail connector in Claude Code is Boris's personal Gmail**: never search it for work mail (GP mail, colleagues, LP matters), use Slack or ask him to forward it (2026-12-15). Checked on the personal account only, the Team accounts' Gmail connectors are unchecked.
+- **Text Boris will send goes in the chat** to copy. No Slack reads, searches or drafts unless he asks, and only the sources he named (2026-10-19). A Slack message that must look personally written is left as a Slack draft (`slack_send_message_draft`, right thread), never sent for him, since the connector adds a "Sent using @Claude" footer. If he cannot find it, help find or recreate it (2026-11-26).
+- **Show a reworded note before sending**: when Boris approves a note but changes its wording, write the new text in chat and wait for his yes, unless he gave the exact final text (2026-11-15).
+- **Outreach to fund managers**: never say what is or is not close to Aspire11's thesis, name a colleague, or state its size or backers. "We invest in VC funds and growth companies", then ask for the meeting (2026-11-14).
+- **Team links point to our own Drive copy**, not a GP data room (Intralinks, DocSend): save the file first, then draft with the Drive link alone (2026-12-16).
+- **Do not file your own deliverables** in Drive or any shared place unless Boris asked for that item. An instruction to save one thing does not cover your output, and an unanswered format or location question is not permission to pick a default. Leave it local and give the path (2026-10-30).
+
+### Documents for readers
+
+- **One document first, then the batch**: finish one, get Boris's comments, then fan out applying each comment to all. Brief writers from the project's single format document, not every rule in its AGENTS.md (2026-12-03). Show one example of a new presentation form (list, table, label) in chat and get his yes before a fleet rewrites many (2026-12-15).
+- **One line, one basis**: figures side by side describe the same thing. Never a total invested next to first-cheque facts and a multiple: first cheque, follow-ons, value today, multiple (value / total invested). Verifiers check this (2026-12-15).
+- **Figure checks are not readability checks**: one reviewer reads only the rendered pages, as Boris would, flagging every sentence needing explanation. LP documents also get a logical read by one Claude and one Codex reader: does each sentence fit its fund, region, quarter and figures? (2026-12-03, 2026-11-30)
+- **Every worker flag ends as a fix or a one-line question**: before calling a document ready, read every "Note for Boris", SHOULD and "left as is". Applying a colleague's edits from an older version, keep every correction made since, wording and figures, unless their edit deliberately changes it (2026-11-30).
+- **Look at every page yourself before publishing or calling a document ready**: every PDF page, every web sheet at desktop and phone width with real web fonts, not a worker's claim. Judge usability (column widths, wrapped labels, squeezed tables, empty rows), not only overlaps. Web sheets grow with content (footer in normal flow), and the build checks overlap at several widths (2026-11-30, 2026-12-15).
+
+## Research and data work
+
+- **Exhaust the obvious public sources and open every hit**, even when one detail looks wrong, before reporting "not found". Check the big sites' free public pages yourself. Never leave Boris a lead to find (2026-11-14).
+- **"On the internet" means the public web** (plus PitchBook or Attio), not K-Radar (2026-11-17).
+- **A data collection Boris started runs non-stop**: after a timeout or crash restart at once and chain the next run, asking only for what needs his hands (login, CAPTCHA) (2026-12-06).
+- **When a needed fact is not logged**, say so, judge whether it should be (useful, no personal data or secrets), and if yes have an agent add it. Read the log before describing it (2026-12-13).
+- **Dates**: "emails from <day>" means that day up to now (2026-10-05). "For <later year> considerations" means a TBC record for that year (2026-09-28).
+
+## Code quality
+
+- **Simplicity is the goal, always** (2026-09-02), above completeness and generality. Before adding, check whether something existing does it. Prefer deleting, one obvious way, a plain function over a layer. A fix does not also refactor, generalise, or add options, caching, queues, locks or helpers "for next time". If a change outgrows the request, cut it back.
+- **Review every diff, yours first, for minimality** (2026-09-03): flag single-use abstractions, duplicated capability, speculative extensibility, unneeded dependencies, files outside the causal path, and wrappers explaining complexity the change added. Propose the smaller version passing the same acceptance conditions. Least new structure, not fewest lines.
+- **Agent and bot behaviour goes in the prompt** (2026-09-22): keep app code thin. Touch code only where the tool cannot do what the prompt asks, adding the smallest prompt-driven flag. No tool-side enforcement, lookups, metrics or contract tests for a prompt rule unless asked. If only code works, say so and offer prompt-plus-flag BEFORE building.
+- **Never leave the connector out**: with a Claude connector, every feature adding data or behaviour to the web app ships to the connector in the same PR unless Boris says otherwise (2026-10-07).
+- Python: `uv`, `ruff`, async for I/O, `uv run pytest` before committing. Run `/techdebt` after major sessions. Make a detailed dependency-aware plan before starting, in the harness's native task facility when available.
+
+## Project notes
+
+Pointers until each moves to its own repo.
+
+- **Screening notes** (2026-07-16): headings "The Facts" (straight into the `| field |` table, no blockquote or `### The fund`) and "SWOT". Verdict only at the end of SWOT: `Verdict: PASS` or `Verdict: Continue to next round` (nuance like (gated) allowed), then concise reasons. People: one bullet each, `- **Name**, role. Then tenure, background, education, prior experience.`. No "Sources in …" or "Generated via `_lib/…`" lines, reader caveats are fine. Formal tone, never "genuine".
+- **AthleteLink** (2026-11-13): replaces stop-and-ask there. Keep going until every approved feature is built, never ask Boris. When unsure, ask two or three herdr agents on different models, decide, record decision and reasons in the fleet's BORIS-DECISIONS.md and the repo's AGENTS.md. Never delete data without his yes. Keep what physically needs him (accounts, devices, payments, legal) in one list and work around it.
+- **K-Radar (signal-catcher)**: private (no pis). Each person is enriched once, never again (2026-10-31).
+- **Torch**: grants last 7 days (`GRANT_SECONDS`). A fresh revision blocks `list_sources` ~5 minutes while caches warm. `FIRESTORE_ADMIN_EMAILS` is a JSON array.
+- **Attio deals**: an unclear deal month, stage or round is settled by its Attio `deals_custom` record, not by asking Boris (2026-10-22).
+- **Mac mini**: runs a system `tailscaled` (`/var/run/tailscaled.socket`, with a watchdog). The menu-bar Tailscale app is a leftover second install: logging into it on 2026-11-12 registered duplicate node `boriss-mac-mini-1` and cut SSH.
+- **Genealogy**: check FamilySearch trees and records, MyHeritage public name pages and grave registers yourself.
+- **Athlete-data analysis**: the 5150 Hradec 2026 power meter was faulty. Use about 265 W average as Boris's corrected estimate, labelled a user estimate, and exclude that recording from FTP inference (2026-09-14).
+
+## Maintaining this file
+
+- After a correction, update the matching rule if there is one, otherwise add one of at most two sentences, specific and actionable, with a date.
+- Repo-specific lessons and project facts go into that repo's `AGENTS.md` / `CLAUDE.md` (created if absent), README.md or docs/ through a PR, never agent memory. Short, anchored to evidence, deleted when untrue (2026-07-31, 2026-10-07).
+- This repository (`boriscardano/claude-config`) stays Markdown configuration: no tests, generators, hooks or tooling unless Boris asks, and no pytest (2026-09-11).
