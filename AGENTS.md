@@ -13,6 +13,7 @@ Loaded by every Claude Code and Codex session. Dates mark when a rule was set or
 - **Test again on main after every merge** (2026-11-14): full gate (unit, integration, chaos, E2E, Swift tests and app build where relevant). Nothing deploys before main is green.
 - **pis code**: the author pi runs three polish rounds, then a FRESH pi five more (2026-11-13). Python, docs and config then need only the master's gate. Swift also needs a Mac agent (Claude or Codex) to build and test.
 - **Reviewers are read-only on a worktree you commit from**: no write tools, or a `git worktree add --detach` copy (2026-08-18). After committing while agents run, check `git show HEAD:<file>` against the tests.
+- **Retarget stacked PRs before merging their base with `--delete-branch`**: deleting a PR's base branch closes the PR stacked on it, and a closed PR cannot be retargeted. Run `gh pr edit <child> --base main` first (2026-12-17, merging signal-catcher #633 closed #634).
 - **Never force-fetch (`+src:dst`) into a main-repo branch another agent may have advanced**: if `git merge-base --is-ancestor <pi head> <main-repo branch>`, keep the main-repo branch (2026-11-14).
 - **Run it yourself, never hand Boris a command.** If a permission check refuses a step he asked for, say so in one line and ask him to approve in chat (for a merge: "merge it") (2026-11-02).
 
