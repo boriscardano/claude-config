@@ -123,7 +123,7 @@ Pointers until each moves to its own repo.
 - **Screening notes**: the format lives in tribes_pipeline `_lib/FIRST_SCREENING_NOTE.md` and that repo's AGENTS.md. Since 2026-12-01 a note ends with a bare `Verdict:` line for the Aspire11 general partner to fill in, and carries no verdict of ours (no PASS, continue, pursue or gated wording), also outside that repo.
 - **AthleteLink** (2026-11-13): replaces stop-and-ask there. Keep going until every approved feature is built, never ask Boris. When unsure, ask two or three herdr agents on different models, decide, record decision and reasons in the fleet's BORIS-DECISIONS.md and the repo's AGENTS.md. Never delete data without his yes. Keep what physically needs him (accounts, devices, payments, legal) in one list and work around it.
 - **K-Radar (signal-catcher)**: private (no pis). Each person is enriched once, never again (2026-10-31).
-- **Torch**: its lessons (grants, cache warm-up, `FIRESTORE_ADMIN_EMAILS`, ~7 GB servers) live in torch's AGENTS.md.
+- **Torch**: grants last 7 days (`GRANT_SECONDS`). A fresh revision blocks `list_sources` ~5 minutes while caches warm. `FIRESTORE_ADMIN_EMAILS` is a JSON array.
 - **Attio deals**: an unclear deal month, stage or round is settled by its Attio `deals_custom` record, not by asking Boris (2026-10-22).
 - **Mac mini**: runs a system `tailscaled` (`/var/run/tailscaled.socket`, with a watchdog). The menu-bar Tailscale app is a leftover second install: logging into it on 2026-11-12 registered duplicate node `boriss-mac-mini-1` and cut SSH.
 - **Genealogy**: check FamilySearch trees and records, MyHeritage public name pages and grave registers yourself.
