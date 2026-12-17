@@ -120,7 +120,7 @@ Loaded by every Claude Code and Codex session. Dates mark when a rule was set or
 
 Pointers until each moves to its own repo.
 
-- **Screening notes**: the format lives in tribes_pipeline `_lib/FIRST_SCREENING_NOTE.md` and that repo's AGENTS.md. Since 2026-12-01 a note ends with a bare `Verdict:` line for the Aspire11 general partner to fill in, and carries no verdict of ours (no PASS, continue, pursue or gated wording), also outside that repo.
+- **Screening notes**: the format is `_lib/FIRST_SCREENING_NOTE.md` in tribes_pipeline on origin/main (`git -C /Users/boris/work/aspire11/tribes-pipeline show origin/main:_lib/FIRST_SCREENING_NOTE.md`, the local checkout predates it and its old template still says PASS). It wins over that repo's AGENTS.md. Since 2026-12-01 we write no verdict, also outside that repo: no PASS, continue, pursue or gated wording, and SWOT ends with `Points for the decision:` then a bare `Verdict:` line (bare since 2026-12-03) for the Aspire11 general partner to fill in, before any appendix.
 - **AthleteLink** (2026-11-13): replaces stop-and-ask there. Keep going until every approved feature is built, never ask Boris. When unsure, ask two or three herdr agents on different models, decide, record decision and reasons in the fleet's BORIS-DECISIONS.md and the repo's AGENTS.md. Never delete data without his yes. Keep what physically needs him (accounts, devices, payments, legal) in one list and work around it.
 - **K-Radar (signal-catcher)**: private (no pis). Each person is enriched once, never again (2026-10-31).
 - **Torch**: grants last 7 days (`GRANT_SECONDS`). A fresh revision blocks `list_sources` ~5 minutes while caches warm. `FIRESTORE_ADMIN_EMAILS` is a JSON array.
