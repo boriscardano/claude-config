@@ -5,20 +5,26 @@ description: "Rules for anything a person outside the session will read. Load be
 
 # Documents and messages for readers
 
-Firm conventions (mail accounts, outreach wording, reports to Boris's boss) are in `~/.agent-config/private/work-conventions.md`. Publishing and sharing artifacts is in `~/.agent-config/private/artifacts.md`. Read the matching one first.
+Mail, outreach, sharing and reporting conventions are in `~/.agent-config/private/work-conventions.md`. Publishing and sharing artifacts is in `~/.agent-config/private/artifacts.md`. Read the matching one first.
 
 ## Form
 
-- **Prose and deliverables, chat included**: no em dashes (U+2014), numeric ranges may keep an en dash (2026-07-13). No semicolons. Written deliverables: no bold, except table headers, facts-table labels and names where the format document asks for it (2026-07-16).
+- **Prose and deliverables, chat included**: no em dashes (U+2014), numeric ranges may keep an en dash (2026-07-13). No semicolons. Written deliverables: no bold, except table headers, facts-table labels and the names the format notes in `~/.agent-config/private/work-conventions.md` allow (2026-07-16).
 - **One document first, then the batch**: finish one, get Boris's comments, then fan out applying each comment to all. Brief writers from the project's single format document, not every rule in its AGENTS.md (2026-12-03). Show one example of a new presentation form (list, table, label) in chat and get his yes before a fleet rewrites many (2026-12-15).
 - **One line, one basis**: figures side by side describe the same thing. Verifiers check this (2026-12-15). For investment figures, read this rule in full in `~/.agent-config/private/project-notes.md`.
 
 ## Checking
 
-- **Figure checks are not readability checks**: one reviewer reads only the rendered pages, as Boris would, flagging every sentence needing explanation. Documents for investors also get a logical read by one Claude and one Codex reader: does each sentence fit its fund, region, quarter and figures? (2026-12-03, 2026-11-30)
+- **Figure checks are not readability checks**: one reviewer reads only the rendered pages, as Boris would, flagging every sentence needing explanation. Some documents also need two more readers: which ones, and what they check, is in the same private file (2026-12-03, 2026-11-30).
 - **Every worker flag ends as a fix or a one-line question**: before calling a document ready, read every "Note for Boris", SHOULD and "left as is". Applying a colleague's edits from an older version, keep every correction made since, wording and figures, unless their edit deliberately changes it (2026-11-30).
 - **Look at every page yourself before publishing or calling a document ready**: every PDF page, every web sheet at desktop and phone width with real web fonts, not a worker's claim. Judge usability (column widths, wrapped labels, squeezed tables, empty rows), not only overlaps. Web sheets grow with content (footer in normal flow), and the build checks overlap at several widths (2026-11-30, 2026-12-15).
 - **A gap report** first says what is complete, then ranks gaps by whether they change figures or decisions, labels optional paperwork optional, and never relays a worker's raw inventory unweighed (2026-11-14).
+
+## Reports and questions to Boris
+
+- **Do not offer what a rule forbids or re-ask a settled decision**: check the repo's instructions and record new decisions there (2026-10-31).
+- **Answer a colleague's complaint in their words**: make the asked-for behaviour happen and state the fix in one line, without turning internals into questions (2026-11-25).
+- **Questions to Boris** start with the action you want in one plain sentence, then why, then why you ask. Character counts, budgets, spec names and line numbers go after, or nowhere (2026-11-27). No session-coined labels in questions or reports: use plain product words or define it (2026-09-23, 2026-10-31). Do not narrate internal planning (2026-09-17).
 
 ## Messages and files that leave the session
 

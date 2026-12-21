@@ -7,7 +7,7 @@ description: "How to run other coding agents in herdr panes as their master. Loa
 
 The `herdr` skill explains the commands. Where the two differ, this skill wins. It also wins over `manage`, which covers in-process subagents: in a fleet a worker commits and opens the PR. The herdr skill defaults to a sibling pane in the current tab and creates no tab. For a fleet, use one tab per group of workers, never the master's tab.
 
-Which accounts, models and launch commands to use on Boris's machines is in `~/.agent-config/private/fleet-local.md`. Read it before the first spawn.
+Which accounts, models and launch commands to use on Boris's machines is in `~/.agent-config/private/fleet-local.md`. Read it before the first spawn. If it is missing, do not spawn: say so.
 
 ## Role
 
@@ -24,6 +24,14 @@ Which accounts, models and launch commands to use on Boris's machines is in `~/.
 - **pis code**: the author pi runs three polish rounds, then a FRESH pi five more (2026-11-13). Python, docs and config then need only the master's gate. Swift also needs a Mac agent (Claude or Codex) to build and test.
 - **The status line `Claude 5h 72% | 7d 74%` is quota REMAINING.** Do not report it as usage or cut fleet size for it (2026-10-22).
 
+## Quota and cost
+
+- When `HERDR_ENV=1`, read the installed herdr skill and the relevant CLI help before you act in herdr.
+- Before spawning and at long-work milestones, check the remaining quota and its reset time for each account you may use. The recipe is in the private file. Session token or context counters are not subscription quota.
+- If reliable quota data is unavailable, say it is unknown and never assume it is unlimited. Do not invent a usage command.
+- Near a limit, reduce concurrency, checkpoint, and use an already authorized lower-cost model or harness when suitable. The status line shows quota remaining, so a high number there is no reason to slow down.
+- Use only the accounts the private file lists (Boris, 2026-12-17). Never use another account, incur new paid usage or route around a limit without his authority.
+
 ## Spawning
 
 - **Spawning** (2026-11-13, 2026-09-21): one tab per group (`herdr tab create --workspace <ws> --label <group> --no-focus`), not the master's, and no focus step afterwards (see the next rule). Grid panes: `herdr pane split --pane <largest-pane> --direction down|right --cwd "$PWD" --no-focus`, read `.result.pane.pane_id`, then `herdr agent start <name> --kind <kind> --pane <id>` (or `herdr agent spawn` when routing is mandatory). Split the largest pane along its longer side, alternating down and right, never one long column or row. The tab's first pane hosts a worker too.
@@ -35,7 +43,7 @@ Which accounts, models and launch commands to use on Boris's machines is in `~/.
 
 - **Every brief** names its worktree (`git worktree add ../<dir> -b <branch> origin/main`), says "never edit the main checkout" (check `git -C <main checkout> status` after spawning, 2026-10-07), and carries the cleanup and test-first rules. Before a fleet, put Boris's past decisions from his own messages (`~/.claude/projects/<project>/*.jsonl`, role `user`, not sidechains) into every brief and the repo's PLAN.md or AGENTS.md (2026-11-02). In a public repository, leave out private details.
 - **Check who else works in a repo** before a worker changes one outside the task (`herdr agent list` `cwd`/`foreground_cwd`, open branches and PRs). If someone is there, report the proposed fix and ask Boris (2026-11-02).
-- **Do not invent the audience in a brief**: ask, or write the likely readers followed by "to confirm" (2026-12-15).
+- **Do not invent the audience in a brief**: ask, or use the one placeholder given in `~/.agent-config/private/work-conventions.md` when it applies (2026-12-15).
 - **A brief must not decide a product choice**: when a finding says "ask Boris" or is a product choice, keep today's behaviour, fix what needs no choice, ask one question. "Do not ask me questions" does not cover it. Before changing what users see, search old tests, docs and comments for a dated decision. A worker whose older test fails from a behaviour change stops and reports, never rewrites the test. Before a large batch merges, an independent read-only review of changed older tests is worth running (2026-11-02).
 - **Findings go into the issue or PR body as they arise**, not only the pane.
 
@@ -53,5 +61,6 @@ Which accounts, models and launch commands to use on Boris's machines is in `~/.
 
 - Rules for reviewers (read-only copies, which model ran) are in the `merging` skill.
 - **Never force-fetch (`+src:dst`) into a main-repo branch another agent may have advanced**: if `git merge-base --is-ancestor <pi head> <main-repo branch>`, keep the main-repo branch (2026-11-14).
-- **Retiring**: never mid-task, with a dirty worktree (`git status`) or mutations to restore. A background job still running after "done" counts, since `/exit` kills it: first read a billed or writing run's log for its final `exit=` or summary line (2026-10-30). Then `herdr agent prompt <pane> "/exit"`, confirm any "Background work is running ... Exit and stop tasks" with Enter, `herdr pane close <pane>`, check `herdr pane list` has no pane without an agent (2026-11-14), and remove its worktree or clone. Never `herdr tab close` (it closes every pane in the tab, your own too). Check `herdr pane --help`, not a remembered subcommand list.
-- **Remove a worker's git worktree when it finishes** (2026-11-02), only fleet-created ones: agent exited, `git status` clean, branch merged or reachable from a named branch, then `git worktree remove` (no `--force`) and `git worktree prune`. A shared worktree goes with its last worker. The command also deletes ignored files without a warning, so first look at `git status --ignored` for `.env` files, data or artifacts worth keeping.
+- **Retiring**: never mid-task, with a dirty worktree (`git status`) or mutations to restore. A background job still running after "done" counts, since `/exit` kills it: first read a billed or writing run's log for its final `exit=` or summary line (2026-10-30). Then `herdr agent prompt <pane> "/exit"`, confirm any "Background work is running ... Exit and stop tasks" with Enter, `herdr pane close <pane>`, check `herdr pane list` has no pane without an agent (2026-11-14), and remove its worktree or clone after the check below. Never `herdr tab close` (it closes every pane in the tab, your own too). Check `herdr pane --help`, not a remembered subcommand list.
+- **Before you remove a worktree**, run `git status --ignored` in it. `git worktree remove` deletes ignored files without a warning. Keep every ignored file that the cleanup rules in `background-jobs` do not cover, such as `.env` files, data and artifacts: copy it to a place that stays and check the copy. If you cannot, leave the worktree in place and say so.
+- **Remove a worker's git worktree when it finishes** (2026-11-02), only fleet-created ones: agent exited, `git status` clean, branch merged or reachable from a named branch, then `git worktree remove` (no `--force`) and `git worktree prune`. A shared worktree goes with its last worker.

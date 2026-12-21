@@ -1,11 +1,19 @@
 ---
 name: merging
-description: "Boris's merge procedure. Load before you merge any pull request, when PRs are stacked on each other, when many agents have PRs open at once, when you review a diff or start reviewers, and after a merge or deploy to prove the change on production."
+description: "Boris's merge procedure. Load before you merge any pull request, when PRs are stacked on each other, when many agents have PRs open at once, before you review a diff or start reviewers, when you test a connector on production, and after a merge or deploy to prove the change on production."
 ---
 
 # Merging
 
 The `polish` skill runs the review rounds. This skill covers what must hold before a merge, the order of merges, and the proof afterwards. Running several agents is covered in the `fleet` skill.
+
+## The change itself
+
+- **Test first** (2026-10-19): write the acceptance or E2E test, watch it FAIL for the right reason, commit it, then write the code. Tests written to match code do not count. Repo rules against tautological or mock-only tests still apply.
+- **Fix, do not ask** (2026-09-15): fix bugs and security holes without asking or alarm, including migrations, grants, RLS and reversible production config (auth, OAuth, revoking access). Verify on the real system, then report what changed and how to roll back. Ask first only for irreversible data loss or a change to product behaviour he chose.
+- **Never leave the connector out**: with a Claude connector, every feature adding data or behaviour to the web app ships to the connector in the same PR unless Boris says otherwise (2026-10-07).
+- Python: `uv`, `ruff`, async for I/O, `uv run pytest` before committing. Run `/techdebt` after major sessions. Make a detailed dependency-aware plan before starting, in the harness's native task facility when available.
+- **Treat all user feedback proactively**: read a product's feedback channel (table, `list_feedback`, form, artifact comments) when starting work on it and whenever Boris mentions feedback. Reproduce each item on production, find the cause and spread, fix or answer it, and draft a reply for Boris. Leave none untriaged, never say "a worker is on it" before looking yourself (2026-11-02).
 
 ## Before the merge
 
@@ -13,7 +21,7 @@ The `polish` skill runs the review rounds. This skill covers what must hold befo
 - **Stop and ask instead of merging** on a failing, flaky or ambiguous check, a conflict you cannot resolve confidently, a PR materially different from its issue, anything irreversible against production data, or anything outside your scope. "Not sure" means ask (2026-09-02).
 - **Three polish rounds minimum, any PR size**: run the `polish` skill unasked after any feature or fix, 5+ rounds for 50+ files. If a PR was merged with fewer, say so (2026-08-05).
 - **Before merging, check yourself**: run the gate and start the app locally (web apps in Chrome MCP) to see the key changes work, never merge on a claim. Read the LATEST automated review comment (a green review check can still list blockers) and the worker's latest message, not only `gh pr checks` (2026-10-08).
-- **Never push to main**: branch and PR. The `git-guard.py` hook hard-denies pushes to main/master: never route around it (no `gh api`). It no longer prompts on `gh pr merge` (2026-09-02), so the merge policy is the only gate.
+- **Never push to main**: branch and PR. The `git-guard.py` hook hard-denies pushes to main/master: never route around it (no `gh api`). The active local hook no longer prompts on `gh pr merge` (2026-09-02), so there the merge policy is the only gate. The sample in this repository's `hooks/` still prompts.
 
 ## Review for minimality
 
@@ -36,11 +44,13 @@ Review against these two decisions as well:
 
 ## After the merge
 
+- **Run it yourself, never hand Boris a command.** If a permission check refuses a step he asked for, say so in one line and ask him to approve in chat (for a merge: "merge it") (2026-11-02).
 - **Test again on main after every merge** (2026-11-14): full gate (unit, integration, chaos, E2E, Swift tests and app build where relevant). Nothing deploys before main is green.
 - **Nothing works until a full E2E run on production passed** (2026-12-10). Local gates, emulators and worker reports are pre-merge checks. After every deploy, unasked: real sign-in (real OAuth, no dev login), every touched tool or page, a medium-to-hard case, negative cases, a cross-check against the web app or database. Otherwise say exactly what was and was not tested.
 - **Done means exercised on production in every surface it ships to**, item by item from a written test list: web apps in Chrome MCP, plus the Claude app through any connector. A local Playwright mock is a pre-merge check, not the test. If Chrome or the connector is disconnected, stop and ask Boris to reconnect, never substitute a weaker test and report done (2026-10-07).
 - **A reported bug is fixed only when the user's exact scenario passes on production**, replayed word for word in the same mode (scope, follow-up chain, model, corpus) and shown to them. Related scenarios, a merged PR or a worker's DONE do not count (2026-10-08).
 - **An integration is done only when the far end was OBSERVED receiving something.** Say whether it came from the system or your manual step (2026-07-31).
+- **Verify before saying something did or did not happen**: against the authoritative record (logs, DB, the system), not one derived field or Boris's assumption.
 
 ## Production checks through a connector
 
