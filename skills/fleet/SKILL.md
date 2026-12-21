@@ -5,7 +5,7 @@ description: "How to run other coding agents in herdr panes as their master. Loa
 
 # Running a herdr fleet
 
-The `herdr` skill explains the commands. Where the two differ, this skill wins. The herdr skill defaults to a sibling pane in the current tab and creates no tab. For a fleet, use one tab per group of workers, never the master's tab.
+The `herdr` skill explains the commands. Where the two differ, this skill wins. It also wins over `manage`, which covers in-process subagents: in a fleet a worker commits and opens the PR. The herdr skill defaults to a sibling pane in the current tab and creates no tab. For a fleet, use one tab per group of workers, never the master's tab.
 
 Which accounts, models and launch commands to use on Boris's machines is in `~/.agent-config/private/fleet-local.md`. Read it before the first spawn.
 
@@ -22,7 +22,6 @@ Which accounts, models and launch commands to use on Boris's machines is in `~/.
 - Web research (people, URLs, company facts): Claude on `--model sonnet --effort medium` (2026-09-29).
 - pis (a sandboxed open-model helper) first for easy scoped work. Limits and launch steps are in the private file.
 - **pis code**: the author pi runs three polish rounds, then a FRESH pi five more (2026-11-13). Python, docs and config then need only the master's gate. Swift also needs a Mac agent (Claude or Codex) to build and test.
-- **Delegated model explicit and verified**: agent definitions pin models (`~/.claude/agents/code-reviewer.md` is `model: sonnet`). When Opus is required pass `model: opus` on every Agent call and confirm `message.model` in the transcript before counting the review (2026-10-17).
 - **The status line `Claude 5h 72% | 7d 74%` is quota REMAINING.** Do not report it as usage or cut fleet size for it (2026-10-22).
 
 ## Spawning
@@ -34,7 +33,7 @@ Which accounts, models and launch commands to use on Boris's machines is in `~/.
 
 ## Briefs
 
-- **Every brief** names its worktree (`git worktree add ../<dir> -b <branch> origin/main`), says "never edit the main checkout" (check `git -C <main checkout> status` after spawning, 2026-10-07), and carries the cleanup and test-first rules. Before a fleet, put Boris's past decisions from his own messages (`~/.claude/projects/<project>/*.jsonl`, role `user`, not sidechains) into every brief and the repo's PLAN.md or AGENTS.md (2026-11-02).
+- **Every brief** names its worktree (`git worktree add ../<dir> -b <branch> origin/main`), says "never edit the main checkout" (check `git -C <main checkout> status` after spawning, 2026-10-07), and carries the cleanup and test-first rules. Before a fleet, put Boris's past decisions from his own messages (`~/.claude/projects/<project>/*.jsonl`, role `user`, not sidechains) into every brief and the repo's PLAN.md or AGENTS.md (2026-11-02). In a public repository, leave out private details.
 - **Check who else works in a repo** before a worker changes one outside the task (`herdr agent list` `cwd`/`foreground_cwd`, open branches and PRs). If someone is there, report the proposed fix and ask Boris (2026-11-02).
 - **Do not invent the audience in a brief**: ask, or write the likely readers followed by "to confirm" (2026-12-15).
 - **A brief must not decide a product choice**: when a finding says "ask Boris" or is a product choice, keep today's behaviour, fix what needs no choice, ask one question. "Do not ask me questions" does not cover it. Before changing what users see, search old tests, docs and comments for a dated decision. A worker whose older test fails from a behaviour change stops and reports, never rewrites the test. Before a large batch merges, an independent read-only review of changed older tests is worth running (2026-11-02).
@@ -52,7 +51,7 @@ Which accounts, models and launch commands to use on Boris's machines is in `~/.
 
 ## Collecting and finishing
 
-- **Reviewers are read-only on a worktree you commit from**: no write tools, or a `git worktree add --detach` copy (2026-08-18). After committing while agents run, check `git show HEAD:<file>` against the tests.
+- Rules for reviewers (read-only copies, which model ran) are in the `merging` skill.
 - **Never force-fetch (`+src:dst`) into a main-repo branch another agent may have advanced**: if `git merge-base --is-ancestor <pi head> <main-repo branch>`, keep the main-repo branch (2026-11-14).
 - **Retiring**: never mid-task, with a dirty worktree (`git status`) or mutations to restore. A background job still running after "done" counts, since `/exit` kills it: first read a billed or writing run's log for its final `exit=` or summary line (2026-10-30). Then `herdr agent prompt <pane> "/exit"`, confirm any "Background work is running ... Exit and stop tasks" with Enter, `herdr pane close <pane>`, check `herdr pane list` has no pane without an agent (2026-11-14), and remove its worktree or clone. Never `herdr tab close` (it closes every pane in the tab, your own too). Check `herdr pane --help`, not a remembered subcommand list.
-- **Remove a worker's git worktree when it finishes** (2026-11-02), only fleet-created ones: agent exited, `git status` clean, branch merged or reachable from a named branch, then `git worktree remove` (no `--force`) and `git worktree prune`. A shared worktree goes with its last worker.
+- **Remove a worker's git worktree when it finishes** (2026-11-02), only fleet-created ones: agent exited, `git status` clean, branch merged or reachable from a named branch, then `git worktree remove` (no `--force`) and `git worktree prune`. A shared worktree goes with its last worker. The command also deletes ignored files without a warning, so first look at `git status --ignored` for `.env` files, data or artifacts worth keeping.

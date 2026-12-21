@@ -11,7 +11,7 @@ Firm conventions (mail accounts, outreach wording, reports to Boris's boss) are 
 
 - **Prose and deliverables, chat included**: no em dashes (U+2014), numeric ranges may keep an en dash (2026-07-13). No semicolons. Written deliverables: no bold, except table headers, facts-table labels and names where the format document asks for it (2026-07-16).
 - **One document first, then the batch**: finish one, get Boris's comments, then fan out applying each comment to all. Brief writers from the project's single format document, not every rule in its AGENTS.md (2026-12-03). Show one example of a new presentation form (list, table, label) in chat and get his yes before a fleet rewrites many (2026-12-15).
-- **One line, one basis**: figures side by side describe the same thing. Verifiers check this (2026-12-15).
+- **One line, one basis**: figures side by side describe the same thing. Verifiers check this (2026-12-15). For investment figures, read this rule in full in `~/.agent-config/private/project-notes.md`.
 
 ## Checking
 

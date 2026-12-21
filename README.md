@@ -5,7 +5,7 @@ This repository is the source of truth for personal Claude Code and Codex Markdo
 - `AGENTS.md` contains the rules every session needs, at most 9,000 bytes. `CLAUDE.md` imports it for Claude Code.
 - `skills/` contains portable Agent Skills. Both harnesses discover these through symlinks to this directory. Procedures live here and load only when needed: `fleet` (running herdr agents), `merging` (merge order and production proof), `background-jobs` (shell traps, memory, cleanup) and `reader-documents` (documents and messages for readers).
 - `private/` is ignored by git and exists only on Boris's machines. It holds account, machine, firm and project details, with a `README.md` that says when to read which file. This repository is public, so such details never go into a tracked file.
-- `agents/` contains the canonical public Markdown specialist definitions. The two Aspire11 CRM and PitchBook agents remain local-only because this is a public repository.
+- `agents/` contains the canonical public Markdown specialist definitions. Two agents with internal references remain local-only because this is a public repository.
 
 ## Local installation
 

@@ -1,11 +1,11 @@
 ---
 name: merging
-description: "Boris's merge procedure. Load before you merge any pull request, when PRs are stacked on each other, when many agents have PRs open at once, when you review a diff for size, and after a merge or deploy to prove the change on production."
+description: "Boris's merge procedure. Load before you merge any pull request, when PRs are stacked on each other, when many agents have PRs open at once, when you review a diff or start reviewers, and after a merge or deploy to prove the change on production."
 ---
 
 # Merging
 
-The `polish` skill runs the review rounds. This skill covers what must hold before a merge, the order of merges, and the proof afterwards. How many agents may run and how they are briefed is in the `fleet` skill.
+The `polish` skill runs the review rounds. This skill covers what must hold before a merge, the order of merges, and the proof afterwards. Running several agents is covered in the `fleet` skill.
 
 ## Before the merge
 
@@ -18,6 +18,16 @@ The `polish` skill runs the review rounds. This skill covers what must hold befo
 ## Review for minimality
 
 - **Review every diff, yours first, for minimality** (2026-09-03): flag single-use abstractions, duplicated capability, speculative extensibility, unneeded dependencies, files outside the causal path, and wrappers explaining complexity the change added. Propose the smaller version passing the same acceptance conditions. Least new structure, not fewest lines.
+
+Review against these two decisions as well:
+
+- **Simplicity is the goal, always** (2026-09-02), above completeness and generality. Before adding, check whether something existing does it. Prefer deleting, one obvious way, a plain function over a layer. A fix does not also refactor, generalise, or add options, caching, queues, locks or helpers "for next time". If a change outgrows the request, cut it back.
+- **Agent and bot behaviour goes in the prompt** (2026-09-22): keep app code thin. Touch code only where the tool cannot do what the prompt asks, adding the smallest prompt-driven flag. No tool-side enforcement, lookups, metrics or contract tests for a prompt rule unless asked. If only code works, say so and offer prompt-plus-flag BEFORE building.
+
+## Reviewers
+
+- **Reviewers are read-only on a worktree you commit from**: no write tools, or a `git worktree add --detach` copy (2026-08-18). After committing while agents run, check `git show HEAD:<file>` against the tests.
+- **Delegated model explicit and verified**: agent definitions pin models (`~/.claude/agents/code-reviewer.md` is `model: sonnet`). When Opus is required pass `model: opus` on every Agent call and confirm `message.model` in the transcript before counting the review (2026-10-17).
 
 ## Stacked and parallel PRs
 
