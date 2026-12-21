@@ -9,7 +9,13 @@ The `polish` skill runs the review rounds. This skill covers what must hold befo
 
 ## The change itself
 
-- **Test first** (2026-10-19): write the acceptance or E2E test, watch it FAIL for the right reason, commit it, then write the code. Tests written to match code do not count. Repo rules against tautological or mock-only tests still apply.
+- **Test first** (2026-10-19): write the acceptance or E2E test, watch it FAIL for the right reason, commit it, then write the code. Tests written to match code do not count. The rules below on what to test still apply.
+- **What to test** (Boris, 2026-09-24, a repository may say otherwise):
+  - Never write unit tests after the code. If a component must be tested in isolation, first write down every way it could fail, then write the code.
+  - Prefer end-to-end tests as the only testing mechanism, and use them to prove complex features work. Every E2E run ends by producing a verifiable, repeatable artifact (a report, screenshot, log or output file that can be regenerated and checked).
+  - For E2E verification, do not pick the simplest scenario that could pass. Pick a medium-to-hard one.
+  - Tautological tests (they restate the implementation or only exercise their own mocks) and change-detector tests (they fail on any refactor with no behavior change) are harmful. Do not write them. When adding tests, check that none are tautological or self-testing.
+  - Do not add a regression test for a bug fix unless it closes a real gap in behavior testing.
 - **Fix, do not ask** (2026-09-15): fix bugs and security holes without asking or alarm, including migrations, grants, RLS and reversible production config (auth, OAuth, revoking access). Verify on the real system, then report what changed and how to roll back. Ask first only for irreversible data loss or a change to product behaviour he chose.
 - **Never leave the connector out**: with a Claude connector, every feature adding data or behaviour to the web app ships to the connector in the same PR unless Boris says otherwise (2026-10-07).
 - Python: `uv`, `ruff`, async for I/O, `uv run pytest` before committing. Run `/techdebt` after major sessions. Make a detailed dependency-aware plan before starting, in the harness's native task facility when available.
