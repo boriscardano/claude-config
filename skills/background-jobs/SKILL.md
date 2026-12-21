@@ -22,4 +22,5 @@ description: "Shell traps, timeouts, memory limits and cleanup on Boris's machin
 ## Cleanup
 
 - **Every agent cleans up everything it created, as it goes and when it finishes** (2026-12-01): `docker rm -fv` test containers, the dangling volume a DB test leaves (compare `docker volume ls -q -f dangling=true` before and after, never `docker volume prune`), `.next`, caches, temp folders, review copies, Xcode `derivedDataPath` folders. Reviewers symlink the author's `node_modules`. Also approved for removal: finished pis clones, the master's temp build output, stopped Docker leftovers of the projects named in `~/.agent-config/private/fleet-local.md` (2026-11-14).
+
 A fleet's worktrees: see the `fleet` skill. Everything else falls under the rule never to delete. A general request to clean up covers only this list: for the rest, list the items with their sizes and ask. Never run `docker system prune`, which removes other people's containers and, with `--volumes`, their data.
