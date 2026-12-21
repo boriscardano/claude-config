@@ -1,0 +1,37 @@
+---
+name: merging
+description: "Boris's merge procedure. Load before you merge any pull request, when PRs are stacked on each other, when many agents have PRs open at once, when you review a diff for size, and after a merge or deploy to prove the change on production."
+---
+
+# Merging
+
+The `polish` skill runs the review rounds. This skill covers what must hold before a merge, the order of merges, and the proof afterwards. How many agents may run and how they are briefed is in the `fleet` skill.
+
+## Before the merge
+
+- **Merge policy** (2026-09-02): merge unasked once ALL hold: the PR's work is finished, three polish rounds done, local gate passes (tests, typecheck, lint, format), CI green (`cancelled` is not green: read the conclusion), any migration applied and proven against the target database. One PR at a time: rebase the next on the new main and resolve conflicts before merging it. Report what you merged.
+- **Stop and ask instead of merging** on a failing, flaky or ambiguous check, a conflict you cannot resolve confidently, a PR materially different from its issue, anything irreversible against production data, or anything outside your scope. "Not sure" means ask (2026-09-02).
+- **Three polish rounds minimum, any PR size**: run the `polish` skill unasked after any feature or fix, 5+ rounds for 50+ files. If a PR was merged with fewer, say so (2026-08-05).
+- **Before merging, check yourself**: run the gate and start the app locally (web apps in Chrome MCP) to see the key changes work, never merge on a claim. Read the LATEST automated review comment (a green review check can still list blockers) and the worker's latest message, not only `gh pr checks` (2026-10-08).
+- **Never push to main**: branch and PR. The `git-guard.py` hook hard-denies pushes to main/master: never route around it (no `gh api`). It no longer prompts on `gh pr merge` (2026-09-02), so the merge policy is the only gate.
+
+## Review for minimality
+
+- **Review every diff, yours first, for minimality** (2026-09-03): flag single-use abstractions, duplicated capability, speculative extensibility, unneeded dependencies, files outside the causal path, and wrappers explaining complexity the change added. Propose the smaller version passing the same acceptance conditions. Least new structure, not fewest lines.
+
+## Stacked and parallel PRs
+
+- **Retarget stacked PRs before `gh pr merge --delete-branch` on the PR they stack on**: on 2026-12-17 that delete closed a child PR when its parent merged, and a closed PR cannot be retargeted. Run `gh pr edit <child> --base <parent's base, usually main>` first, and if the child already closed, restore its base branch, reopen it, then retarget.
+- **CI exception, only when many agents have many PRs open** (2026-10-17): gate and E2E eval ONE integration branch (main plus ready PRs in merge order), read each PR's latest review for real blockers, merge back to back, cancel their queued CI, verify main and production.
+
+## After the merge
+
+- **Test again on main after every merge** (2026-11-14): full gate (unit, integration, chaos, E2E, Swift tests and app build where relevant). Nothing deploys before main is green.
+- **Nothing works until a full E2E run on production passed** (2026-12-10). Local gates, emulators and worker reports are pre-merge checks. After every deploy, unasked: real sign-in (real OAuth, no dev login), every touched tool or page, a medium-to-hard case, negative cases, a cross-check against the web app or database. Otherwise say exactly what was and was not tested.
+- **Done means exercised on production in every surface it ships to**, item by item from a written test list: web apps in Chrome MCP, plus the Claude app through any connector. A local Playwright mock is a pre-merge check, not the test. If Chrome or the connector is disconnected, stop and ask Boris to reconnect, never substitute a weaker test and report done (2026-10-07).
+- **A reported bug is fixed only when the user's exact scenario passes on production**, replayed word for word in the same mode (scope, follow-up chain, model, corpus) and shown to them. Related scenarios, a merged PR or a worker's DONE do not count (2026-10-08).
+- **An integration is done only when the far end was OBSERVED receiving something.** Say whether it came from the system or your manual step (2026-07-31).
+
+## Production checks through a connector
+
+- **One connector sign-in per piece of work** (2026-12-14): a production test client keeps the grant from Boris's one Allow click in a 0600 scratchpad file and reuses its refresh token. No new client or revoke per check, revoke when the work is done. With the Python MCP SDK set `provider.context.token_expiry_time = 1.0` after creating the provider, or a stored token triggers a new consent (2026-12-15).

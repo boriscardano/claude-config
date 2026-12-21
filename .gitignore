@@ -26,6 +26,7 @@ settings.local.json
 
 # Backup files
 *.backup
+*.bak-*
 backups/
 
 # Usage data
@@ -43,6 +44,9 @@ plugins/installed_plugins.json
 # Aspire11-specific local agents (contain internal references — kept local-only)
 agents/pitchbook-researcher.md
 agents/attio-event-importer.md
+
+# Private notes for agents (accounts, machines, firm conventions, project notes)
+private/
 
 # OS files
 .DS_Store

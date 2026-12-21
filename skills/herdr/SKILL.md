@@ -203,7 +203,7 @@ If a larger recent read still does not reveal the completed response, ask the ag
 
 ## Safety and coordination rules
 
-- Use `--no-focus` for background work unless the user asked to switch context.
+- Never change the user's focus or visible pane, tab or workspace, on any client: a focus change while they type sends the rest of their text to the wrong agent. Pass `--no-focus` to every `tab create`, `workspace create`, `pane split` and `pane move`. Never run `agent focus`, `tab focus`, `workspace focus`, `pane focus` or `agent attach`, not even to focus back, unless the user explicitly asked for that switch. `agent prompt`, `pane send-text`, `pane send-keys` and `pane run` do not move focus.
 - Use `--current`, an explicit pane ID, or a unique agent name. Do not rely on another client's focused pane.
 - Parse IDs from JSON responses. Do not derive them from sidebar order or examples.
 - Do not close workspaces, tabs, panes, or sessions you did not create unless the user explicitly asked. Ordinary CLI/API closes do not inherit the TUI's last-pane confirmation. `workspace close --group` closes the primary workspace and its linked worktree workspaces; never add it merely to bypass `workspace_group_close_required`.

@@ -2,8 +2,9 @@
 
 This repository is the source of truth for personal Claude Code and Codex Markdown configuration.
 
-- `AGENTS.md` contains shared global operating rules. `CLAUDE.md` imports it for Claude Code.
-- `skills/` contains portable Agent Skills. Both harnesses discover these through symlinks to this directory.
+- `AGENTS.md` contains the rules every session needs, at most 9,000 bytes. `CLAUDE.md` imports it for Claude Code.
+- `skills/` contains portable Agent Skills. Both harnesses discover these through symlinks to this directory. Procedures live here and load only when needed: `fleet` (running herdr agents), `merging` (merge order and production proof), `background-jobs` (shell traps, memory, cleanup) and `reader-documents` (documents and messages for readers).
+- `private/` is ignored by git and exists only on Boris's machines. It holds account, machine, firm and project details, with a `README.md` that says when to read which file. This repository is public, so such details never go into a tracked file.
 - `agents/` contains the canonical public Markdown specialist definitions. The two Aspire11 CRM and PitchBook agents remain local-only because this is a public repository.
 
 ## Local installation
@@ -28,4 +29,6 @@ Keep harness-specific settings, hooks, and Codex TOML agents local. Restart the 
 
 ## Updating the configuration
 
-Edit the Markdown files, commit the change on a feature branch, and open a pull request.
+Edit the Markdown files, commit the change on a feature branch, and open a pull request. Scan the diff for private details before pushing.
+
+This repository stays Markdown configuration: no tests, generators, hooks or tooling unless Boris asks, and no pytest (Boris, 2026-09-11).
