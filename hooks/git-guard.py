@@ -2,10 +2,13 @@
 """PreToolUse guard for the Bash tool — enforces CLAUDE.md git rules.
 
 - DENY any `git push` that targets main/master (never push to main).
-- ASK on `gh pr merge` / `gh api ...merge...`. The hook cannot know whether the
-  user asked for the merge, so it delegates that judgment to a confirmation
-  prompt. The policy "only merge when the user explicitly asked" is enforced at
-  the instruction layer (CLAUDE.md / pr-manager); this prompt is the human gate.
+
+`gh pr merge` is deliberately NOT gated here. Boris asked for it to stop
+prompting on 2026-09-02: an agent that has finished the work, run three polish
+rounds and confirmed CI is green may merge without a confirmation. When to
+merge is now decided purely at the instruction layer (CLAUDE.md), which is
+also where the "come and ask when something is wrong or uncertain" rule lives.
+The previous prompting version is kept beside this file as git-guard.py.bak-*.
 
 Fail-open on unexpected errors (a crashing guard must not block all Bash),
 fail-closed when a push target cannot be determined.
@@ -189,21 +192,10 @@ def push_denial(seg, cwd):
     return None
 
 
-def is_pr_merge(seg):
-    if not seg or seg[0] != "gh":
-        return False
-    if "pr" in seg and "merge" in seg:
-        return True
-    if "api" in seg and any("/merge" in t for t in seg):
-        return True
-    return False
-
-
 def analyze(command, cwd, depth=0):
-    """Return (deny_reason_or_None, wants_merge)."""
+    """Return a deny reason, or None if the command is allowed."""
     if depth > 3:
-        return None, False
-    wants_merge = False
+        return None
     effective_cwd = cwd
     for seg in split_segments(tokenize(command)):
         seg = strip_wrappers(strip_redirects(seg))
@@ -219,17 +211,14 @@ def analyze(command, cwd, depth=0):
         if seg[0] in SHELLS and "-c" in seg:
             i = seg.index("-c")
             if i + 1 < len(seg):
-                reason, merge = analyze(seg[i + 1], effective_cwd, depth + 1)
+                reason = analyze(seg[i + 1], effective_cwd, depth + 1)
                 if reason:
-                    return reason, False
-                wants_merge = wants_merge or merge
+                    return reason
             continue
         reason = push_denial(seg, effective_cwd)
         if reason:
-            return reason, False
-        if is_pr_merge(seg):
-            wants_merge = True
-    return None, wants_merge
+            return reason
+    return None
 
 
 def emit(decision, reason):
@@ -253,17 +242,9 @@ def main():
     command = (data.get("tool_input") or {}).get("command") or ""
     if "git" not in command and "gh" not in command:
         return
-    reason, wants_merge = analyze(command, data.get("cwd") or ".")
+    reason = analyze(command, data.get("cwd") or ".")
     if reason:
         emit("deny", reason)
-    elif wants_merge:
-        emit(
-            "ask",
-            "Confirm PR merge. Only proceed if Boris explicitly asked for this "
-            "merge in his request — never autonomously, and never as a side effect "
-            "of /polish, /manage, /implement-issue, or because CI/CodeRabbit passed. "
-            "If it wasn't explicitly requested, decline and report the PR as ready instead.",
-        )
 
 
 if __name__ == "__main__":
