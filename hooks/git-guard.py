@@ -31,11 +31,10 @@ GIT_VALUE_OPTS = {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec
 
 
 PLAIN = re.compile(r"[^ \t\n\\'\"`$()|;&<>#]+")
-PARAMETER = re.compile(r"\$\{[^{}\n]*\}")
-ARITHMETIC = re.compile(r"\$\(\((?:[^()\n]|\([^()\n]*\))*\)\)")
 SINGLE_QUOTED = re.compile(r"'([^']*)'?")
 ANSI_QUOTED = re.compile(r"'((?:[^'\\]|\\.)*)'?", re.DOTALL)  # $'it\'s'
-REDIRECT = re.compile(r"<<<|<<-?|&?[<>]+[&|]?")
+BACKTICKS = re.compile(r"`((?:[^`\\]|\\.)*)`?", re.DOTALL)
+REDIRECT = re.compile(r"<<<|<<-?|[<>]+[&|]?")
 
 
 def parse(text, i=0, closer="", heredocs=None):
@@ -65,22 +64,21 @@ def parse(text, i=0, closer="", heredocs=None):
             commands.append(words)
         words, redirect = [], None
 
-    def nested(start, end):
-        """Parse a nested shell and return the position after it."""
-        inner, after = parse(text, start, end, heredocs)
+    def nested(start):
+        """Parse a nested shell up to its closing bracket, return the position after it."""
+        inner, after = parse(text, start, ")", heredocs)
         if inner:
             commands.append(tuple(inner))
         return after
 
     def substitution(i):
-        """Position after a $(...) or backtick at i, or None if there is none."""
-        arithmetic = ARITHMETIC.match(text, i)
-        if arithmetic:
-            return arithmetic.end()
+        """Position after a $(...) or backticks at i, or None if there is none."""
         if text.startswith("$(", i):
-            return nested(i + 2, ")")
-        if text[i] == "`":
-            return nested(i + 1, "`")
+            return nested(i + 2)
+        backticks = BACKTICKS.match(text, i)
+        if backticks:
+            commands.append(tuple(parse(backticks.group(1))[0]))
+            return backticks.end()
         return None
 
     while i < len(text):
@@ -89,9 +87,12 @@ def parse(text, i=0, closer="", heredocs=None):
         if plain:
             word = (word or "") + plain.group()
             i = plain.end()
-        elif c == closer:
+        elif c == ")":
             end_command()
-            return commands, i + 1
+            i += 1
+            first = [seg[0] for seg in commands if isinstance(seg, list)]
+            if closer and first.count("case") == first.count("esac"):
+                return commands, i  # else the end of a case pattern
         elif c == "\\":
             if text[i + 1 : i + 2] != "\n":  # else a line continuation
                 word = (word or "") + text[i + 1 : i + 2]
@@ -120,10 +121,6 @@ def parse(text, i=0, closer="", heredocs=None):
                     i += 1
             word = "".join(chunks)
             i += 1
-        elif PARAMETER.match(text, i):
-            end = PARAMETER.match(text, i).end()
-            word = (word or "") + text[i:end]
-            i = end
         elif c in "$`":
             after = substitution(i)
             word = (word or "") + ("$()" if after else c)
@@ -135,17 +132,12 @@ def parse(text, i=0, closer="", heredocs=None):
             else:
                 word += c
                 i += 1
-        elif c in "<>" or text.startswith(("&>", "&<"), i):
+        elif c in "<>":
             if word and word.isdigit():
                 word = None  # fd number in front of a redirect (2>&1)
             end_word()
-            operator = REDIRECT.match(text, i)
-            i = operator.end()
-            if text.startswith("(", i):  # process substitution, <(...)
-                i = nested(i + 1, ")")
-                word = "$()"
-            else:
-                redirect = operator.group()
+            redirect = REDIRECT.match(text, i).group()
+            i += len(redirect)
         elif c == "\n":
             end_command()
             i += 1
@@ -163,8 +155,8 @@ def parse(text, i=0, closer="", heredocs=None):
             i = parse(text, i + 1, ")", heredocs)[1]
         elif c == "(":
             end_command()
-            i = nested(i + 1, ")")
-        elif c in "|;&)":
+            i = nested(i + 1)
+        elif c in "|;&":
             end_command()
             i += 1
         else:  # blank
@@ -241,7 +233,7 @@ def parse_git(seg, cwd):
     return None, [], workdir
 
 
-def resolve_dst(refspec, workdir):
+def resolve_dst(refspec, current):
     """Destination branch of a refspec, or None if it cannot be determined."""
     dst = refspec.split(":", 1)[1] if ":" in refspec else refspec
     dst = dst.lstrip("+")
@@ -250,7 +242,7 @@ def resolve_dst(refspec, workdir):
     if not dst:
         return None
     if "$" in dst or "`" in dst or dst == "HEAD":
-        return current_branch(workdir) or None  # dynamic — best effort, else unknown
+        return current or None  # dynamic — best effort, else unknown
     return dst
 
 
@@ -277,14 +269,33 @@ DENY_UNKNOWN = (
 )
 
 
-def push_denial(seg, cwd):
+def note_branch(sub, args, workdir, branches):
+    """Remember the branch that a checkout, switch or worktree add leaves in a folder."""
+    names = [
+        args[i + 1] for i, a in enumerate(args[:-1]) if a in ("-b", "-B", "-c", "-C")
+    ]
+    others = [a for a in args if not a.startswith("-") and a not in names]
+    if sub == "worktree" and others[:1] == ["add"] and names and len(others) > 1:
+        branches[resolve_path(others[1], workdir)] = names[0]
+    elif sub in ("checkout", "switch"):
+        if names:
+            branches[workdir] = names[0]
+        elif "-" in args:
+            branches.pop(workdir, None)  # back to where it was
+        elif len(others) == 1 and "--" not in args:
+            if not os.path.exists(os.path.join(workdir, others[0])):  # else a file
+                branches[workdir] = others[0]
+
+
+def push_denial(seg, cwd, branches):
     """Return a denial reason if this segment pushes to a protected branch."""
     if os.path.basename(seg[0]) != "git":
         return None
     sub, args, workdir = parse_git(seg, cwd)
     if sub != "push":
+        note_branch(sub, args, workdir, branches)
         return None
-    if "--dry-run" in args or "-n" in args:
+    if {"--dry-run", "-n", "--help", "-h"} & set(args):
         return None
     for flag in ("--all", "--branches", "--mirror"):
         if flag in args:
@@ -292,16 +303,16 @@ def push_denial(seg, cwd):
     positionals = [a for a in args if not a.startswith("-")]
     if "--tags" in args and len(positionals) <= 1:
         return None  # pushes tags only, not a branch
+    branch = branches.get(workdir) or current_branch(workdir)
     if len(positionals) <= 1:
         # implicit refspec: pushes the current branch
-        branch = current_branch(workdir)
         if branch in PROTECTED:
             return DENY_CURRENT % (branch, branch)
         if not branch:
             return DENY_UNKNOWN
         return None
     for refspec in positionals[1:]:
-        dst = resolve_dst(refspec, workdir)
+        dst = resolve_dst(refspec, branch)
         if dst is None:
             return DENY_UNKNOWN
         if dst in PROTECTED:
@@ -312,12 +323,9 @@ def push_denial(seg, cwd):
 def shell_script(args):
     """The command string of `bash -c`, also written -lc or -euo pipefail -c."""
     has_c, i = False, 0
-    while i < len(args) and args[i].startswith(("-", "+")):
-        if not args[i].startswith("--"):
-            has_c = has_c or "c" in args[i]
-            if args[i][-1] in "oO":
-                i += 1  # -o takes a value
-        i += 1
+    while i < len(args) and args[i].startswith("-"):
+        has_c = has_c or "c" in args[i]
+        i += 2 if args[i][-1] in "oO" else 1  # -o takes a value
     return args[i] if has_c and i < len(args) else None
 
 
@@ -331,17 +339,19 @@ def is_bare_shell(seg):
     )
 
 
-def analyze(command, cwd, depth=0):
+def analyze(command, cwd, branches, depth=0):
     """Return a deny reason, or None if the command is allowed."""
     if depth > 3:
         return None
-    return check(parse(command)[0], cwd, depth)
+    return check(parse(command)[0], cwd, branches, depth)
 
 
-def check(commands, cwd, depth):
+def check(commands, cwd, branches, depth):
     for seg in commands:
         if isinstance(seg, tuple):
-            reason = check(seg, cwd, depth)  # a cd in a nested shell stays there
+            reason = check(
+                seg, cwd, branches, depth
+            )  # a cd in a nested shell stays there
             if reason:
                 return reason
             continue
@@ -357,7 +367,10 @@ def check(commands, cwd, depth):
             script = " ".join(seg[1:])
         elif name in SHELLS:
             script = shell_script(seg[1:])
-        reason = analyze(script, cwd, depth + 1) if script else push_denial(seg, cwd)
+        if script:
+            reason = analyze(script, cwd, branches, depth + 1)
+        else:
+            reason = push_denial(seg, cwd, branches)
         if reason:
             return reason
     return None
@@ -384,7 +397,7 @@ def main(raw):
     command = (data.get("tool_input") or {}).get("command") or ""
     if "git" not in command or "push" not in command:
         return
-    reason = analyze(command, data.get("cwd") or ".")
+    reason = analyze(command, data.get("cwd") or ".", {})
     if reason:
         emit("deny", reason)
 
