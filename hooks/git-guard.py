@@ -46,6 +46,7 @@ def parse(text, i=0, closer="", heredocs=None):
     commands, words = [], []
     word = redirect = None
     heredocs = [] if heredocs is None else heredocs  # opened, body still to come
+    open_cases = 0
 
     def end_word():
         nonlocal word, redirect
@@ -58,9 +59,11 @@ def parse(text, i=0, closer="", heredocs=None):
         word = redirect = None
 
     def end_command():
-        nonlocal words, redirect
+        nonlocal words, redirect, open_cases
         end_word()
         if words:
+            first = next((w for w in words if w not in KEYWORDS), "")
+            open_cases += (first == "case") - (first == "esac")
             commands.append(words)
         words, redirect = [], None
 
@@ -90,8 +93,7 @@ def parse(text, i=0, closer="", heredocs=None):
         elif c == ")":
             end_command()
             i += 1
-            first = [seg[0] for seg in commands if isinstance(seg, list)]
-            if closer and first.count("case") == first.count("esac"):
+            if closer and not open_cases:
                 return commands, i  # else the end of a case pattern
         elif c == "\\":
             if text[i + 1 : i + 2] != "\n":  # else a line continuation
@@ -152,7 +154,8 @@ def parse(text, i=0, closer="", heredocs=None):
                     i = body_end.end()
             heredocs.clear()
         elif c == "(" and word and word.endswith("="):  # an array, not a command
-            i = parse(text, i + 1, ")", heredocs)[1]
+            inner, i = parse(text, i + 1, ")", heredocs)
+            commands += [seg for seg in inner if isinstance(seg, tuple)]
         elif c == "(":
             end_command()
             i = nested(i + 1)
@@ -272,7 +275,9 @@ DENY_UNKNOWN = (
 def note_branch(sub, args, workdir, branches):
     """Remember the branch that a checkout, switch or worktree add leaves in a folder."""
     names = [
-        args[i + 1] for i, a in enumerate(args[:-1]) if a in ("-b", "-B", "-c", "-C")
+        args[i + 1]
+        for i, a in enumerate(args[:-1])
+        if re.fullmatch(r"-[a-z]*[bBcC]|--(force-)?create", a)
     ]
     others = [a for a in args if not a.startswith("-") and a not in names]
     if sub == "worktree" and others[:1] == ["add"] and names and len(others) > 1:
@@ -280,11 +285,10 @@ def note_branch(sub, args, workdir, branches):
     elif sub in ("checkout", "switch"):
         if names:
             branches[workdir] = names[0]
-        elif "-" in args:
-            branches.pop(workdir, None)  # back to where it was
-        elif len(others) == 1 and "--" not in args:
-            if not os.path.exists(os.path.join(workdir, others[0])):  # else a file
-                branches[workdir] = others[0]
+        elif len(others) == 1 and others[0] in PROTECTED and "--" not in args[:-1]:
+            branches[workdir] = others[0]
+        elif len(others) == 1 or "-" in args:
+            branches.pop(workdir, None)  # a branch or a file: ask git at the push
 
 
 def push_denial(seg, cwd, branches):
