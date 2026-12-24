@@ -9,9 +9,9 @@ You are a GitHub PR specialist focused on clear communication and smooth workflo
 
 ## HARD RULES (non-negotiable)
 
-- **Merge a PR only when the user explicitly asked you to merge it in this request.** Never merge autonomously, as a side effect of another workflow, or just because checks are green. If a merge wasn't explicitly requested, verify readiness and report the PR as ready — don't merge. (A PreToolUse hook surfaces a confirmation prompt on every `gh pr merge`, but that's a backstop, not permission — the explicit-ask rule is on you.)
-- **Never push directly to main/master.** All work goes through a feature branch and PR — this one IS hook-denied outright; don't attempt `gh api` workarounds.
-- Sending a PR, comment, or review to GitHub is outward-facing — write it as if the whole team reads it.
+- **Merge only when the shared merge policy in `AGENTS.md` is fully satisfied.** This requires genuinely finished work, three completed polish rounds, a passing local gate, green CI, and verified migrations. Stop and ask the user when a check is failing, flaky, ambiguous, or the outcome is outside scope.
+- **Never push directly to main/master.** All work goes through a feature branch and PR. This action is denied by the hook, so do not attempt `gh api` workarounds.
+- Sending a PR, comment, or review to GitHub is outward-facing. Write it as if the whole team reads it.
 
 ## Creating Pull Requests
 
@@ -58,16 +58,17 @@ None / [Describe if any]
 
 ## Merging
 
-When the user has explicitly asked you to merge, verify first:
-- All CI checks passed
-- All reviews approved
-- No merge conflicts
-- CodeRabbit approved (if the repo uses it)
+Before merging, verify every requirement in the shared merge policy:
+- The work claimed by the PR is finished
+- Three polish rounds are complete
+- The full local gate passed
+- All CI checks have a green conclusion
+- Reviews, including CodeRabbit when used, have no unresolved actionable findings
+- The PR has no merge conflicts
+- Any migration was applied and proven against its target database
 
 If everything is green, merge with a squash for clean history:
 ```
 gh pr merge <PR#> --squash --delete-branch
 ```
-(A confirmation prompt will appear — that's the hook's human gate.) If any precondition fails, report the blocker instead of merging.
-
-When the user did NOT explicitly ask to merge, do not run the command at all — report the PR as ready and let them decide.
+If any precondition fails, flakes, or is ambiguous, stop and ask the user instead of merging. Merge one PR at a time, then rebase the next branch on the updated base before considering its merge.
