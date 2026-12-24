@@ -30,13 +30,15 @@ Which accounts, models and launch commands to use on Boris's machines is in `~/.
 - Before spawning and at long-work milestones, check the remaining quota and its reset time for each account you may use. The recipe is in the private file. Session token or context counters are not subscription quota.
 - If reliable quota data is unavailable, say it is unknown and never assume it is unlimited. Do not invent a usage command.
 - Near a limit, reduce concurrency, checkpoint, and use an already authorized lower-cost model or harness when suitable. The status line shows quota remaining, so a high number there is no reason to slow down.
+- **After a usage limit resets, restart from its brief every unfinished worker whose session exited during the wait**, once you have confirmed that it is gone and checked in its report file, `git status` and logs what it already did, because it does not resume on its own (2026-12-24, after 27 such notices on 2026-12-23 and 2026-12-24).
 - Use only the accounts the private file lists (Boris, 2026-12-17). Never use another account, incur new paid usage or route around a limit without his authority.
 
 ## Spawning
 
+- **Ask for every sign-in once, before the first spawn** (2026-12-24): work out what the task needs from Boris's hands (Chrome connected, cloud login valid, the right Claude organisation, sites with a login) and ask for all of it in one message, because in the month before 42 tool calls failed on a Chrome that was not connected.
 - **Spawning** (2026-11-13, 2026-09-21): one tab per group (`herdr tab create --workspace <ws> --label <group> --no-focus`), not the master's, and no focus step afterwards (see the next rule). Grid panes: `herdr pane split --pane <largest-pane> --direction down|right --cwd "$PWD" --no-focus`, read `.result.pane.pane_id`, then `herdr agent start <name> --kind <kind> --pane <id>` (or `herdr agent spawn` when routing is mandatory). Split the largest pane along its longer side, alternating down and right, never one long column or row. The tab's first pane hosts a worker too.
 - **Never move Boris's focus** (2026-12-21): never change the pane, tab or workspace he sees, on any client. He types to agents from several devices, and a focus change mid-sentence sends the rest of his text to another agent. Message agents with `herdr agent prompt <name|pane>` or `herdr pane send-text|run <pane>` (in herdr 0.9.5 these never move focus, and `agent prompt` has no `--no-focus` flag), or `hc send <t>` for hc terminals. Create with `--no-focus` (`tab create`, `workspace create`, `pane split`, `pane move`) and target everything by explicit ID: `$HERDR_PANE_ID` or `--current` for your own pane, `$HC_TERMINAL_ID` under hc, never the focused pane. Never run `herdr agent focus`, `tab focus`, `workspace focus`, `pane focus` or `agent attach`, not even to focus back, unless Boris asks for it in that message. Found 2026-12-21: the old spawning rule's `herdr tab focus <master tab>` moved his view 22 times in one day.
-- **Run wide**: start every independent stream at once (implementers, distinct reviewers, a real-client tester, a production-readiness checker) and review finished PRs while others are built. Wait only on a real dependency (2026-12-10).
+- **Run wide**: start every independent stream at once (implementers, distinct reviewers, a real-client tester, a production-readiness checker) and review finished PRs while others are built. Wait only on a real dependency (2026-12-10). The master sizes the fleet itself, within the quota and memory rules here, unless Boris names a number (2026-12-24, from his words of 2026-12-05 and 2026-12-21).
 - **One memory-heavy local server per machine, fleet-wide** (2026-10-17): one shared lock every worker takes (its path is in the private file), and the watchdog stops any extra server. Serialize heavy evals behind the merge gate. Close Chrome tabs you opened when done.
 
 ## Briefs
@@ -46,6 +48,7 @@ Which accounts, models and launch commands to use on Boris's machines is in `~/.
 - **Do not invent the audience in a brief**: ask, or use the one placeholder given in `~/.agent-config/private/work-conventions.md` when it applies (2026-12-15).
 - **A brief must not decide a product choice**: when a finding says "ask Boris" or is a product choice, keep today's behaviour, fix what needs no choice, ask one question. "Do not ask me questions" does not cover it. Before changing what users see, search old tests, docs and comments for a dated decision. A worker whose older test fails from a behaviour change stops and reports, never rewrites the test. Before a large batch merges, an independent read-only review of changed older tests is worth running (2026-11-02).
 - **Findings go into the issue or PR body as they arise**, not only the pane.
+- **Every brief names a report file that the master watches, and forbids typing into the master's pane**, because Boris may be typing there (2026-12-24, after workers' prompts landed in the middle of his sentences on 2026-12-06).
 
 ## While they work
 
@@ -59,6 +62,7 @@ Which accounts, models and launch commands to use on Boris's machines is in `~/.
 
 ## Collecting and finishing
 
+- **Have the lessons written down when a task ends**, not only after a correction, in the place AGENTS.md names for them (2026-12-24, because Boris kept asking for it by hand).
 - Rules for reviewers (read-only copies, which model ran) are in the `merging` skill.
 - **Never force-fetch (`+src:dst`) into a main-repo branch another agent may have advanced**: if `git merge-base --is-ancestor <pi head> <main-repo branch>`, keep the main-repo branch (2026-11-14).
 - **Retiring**: never mid-task, with a dirty worktree (`git status`) or mutations to restore. A background job still running after "done" counts, since `/exit` kills it: first read a billed or writing run's log for its final `exit=` or summary line (2026-10-30). Then `herdr agent prompt <pane> "/exit"`, confirm any "Background work is running ... Exit and stop tasks" with Enter, `herdr pane close <pane>`, check `herdr pane list` has no pane without an agent (2026-11-14), and remove its worktree or clone after the check below. Never `herdr tab close` (it closes every pane in the tab, your own too). Check `herdr pane --help`, not a remembered subcommand list.
