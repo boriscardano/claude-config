@@ -9,9 +9,9 @@ rounds and confirmed CI is green may merge without a confirmation. When to
 merge is now decided purely at the instruction layer (CLAUDE.md), which is
 also where the "come and ask when something is wrong or uncertain" rule lives.
 
-Blocks when a push target cannot be determined. If the guard itself crashes or
-runs out of time, it blocks only a command that plainly reads as a push to
-main or master, so a broken guard never stops every Bash call.
+Blocks when a push target cannot be determined. If the guard itself crashes, it
+blocks only a command that plainly reads as a push to main or master, so a
+broken guard never stops every Bash call.
 
 It reads shell text, nothing more: a push inside a script, another language or
 a message to another terminal passes.
@@ -20,7 +20,6 @@ a message to another terminal passes.
 import json
 import os
 import re
-import signal
 import subprocess
 import sys
 
@@ -31,19 +30,23 @@ KEYWORDS = {"if", "then", "elif", "else", "while", "until", "do", "{", "!"}
 GIT_VALUE_OPTS = {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path"}
 
 
-PLAIN = re.compile(r"[^\s\\'\"`$()|;&<>#]+")
-ARITHMETIC = re.compile(r"\$\(\([^\n]*?\)\)")
+PLAIN = re.compile(r"[^ \t\n\\'\"`$()|;&<>#]+")
+PARAMETER = re.compile(r"\$\{[^{}\n]*\}")
+ARITHMETIC = re.compile(r"\$\(\((?:[^()\n]|\([^()\n]*\))*\)\)")
+SINGLE_QUOTED = re.compile(r"'([^']*)'?")
+ANSI_QUOTED = re.compile(r"'((?:[^'\\]|\\.)*)'?", re.DOTALL)  # $'it\'s'
 REDIRECT = re.compile(r"<<<|<<-?|&?[<>]+[&|]?")
 
 
-def parse(text, i=0, closer=""):
+def parse(text, i=0, closer="", heredocs=None):
     """Split shell text into simple commands. Returns (commands, end position).
 
     A command is a list of words without quotes, redirects and heredoc bodies.
     The commands of a nested shell, as in ( ), $( ) or backticks, come as a tuple.
     """
-    commands, words, heredocs = [], [], []
+    commands, words = [], []
     word = redirect = None
+    heredocs = [] if heredocs is None else heredocs  # opened, body still to come
 
     def end_word():
         nonlocal word, redirect
@@ -52,7 +55,7 @@ def parse(text, i=0, closer=""):
         if redirect is None:
             words.append(word)
         elif redirect in ("<<", "<<-"):
-            heredocs.append((word, redirect))
+            heredocs.append((word, redirect, words))
         word = redirect = None
 
     def end_command():
@@ -64,7 +67,7 @@ def parse(text, i=0, closer=""):
 
     def nested(start, end):
         """Parse a nested shell and return the position after it."""
-        inner, after = parse(text, start, end)
+        inner, after = parse(text, start, end, heredocs)
         if inner:
             commands.append(tuple(inner))
         return after
@@ -94,10 +97,11 @@ def parse(text, i=0, closer=""):
                 word = (word or "") + text[i + 1 : i + 2]
             i += 2
         elif c == "'":
-            end = text.find("'", i + 1)
-            end = len(text) if end < 0 else end
-            word = (word or "") + text[i + 1 : end]
-            i = end + 1
+            quoted = (ANSI_QUOTED if text[i - 1 : i] == "$" else SINGLE_QUOTED).match(
+                text, i
+            )
+            word = (word or "") + quoted.group(1)
+            i = quoted.end()
         elif c == '"':
             i += 1
             chunks = [word or ""]
@@ -107,13 +111,19 @@ def parse(text, i=0, closer=""):
                     chunks.append("$()")
                     i = after
                 elif text[i] == "\\":
-                    chunks.append(text[i + 1 : i + 2])
+                    escaped = text[i + 1 : i + 2]
+                    if escaped != "\n":  # else a line continuation
+                        chunks.append(escaped if escaped in '$`"\\' else "\\" + escaped)
                     i += 2
                 else:
                     chunks.append(text[i])
                     i += 1
             word = "".join(chunks)
             i += 1
+        elif PARAMETER.match(text, i):
+            end = PARAMETER.match(text, i).end()
+            word = (word or "") + text[i:end]
+            i = end
         elif c in "$`":
             after = substitution(i)
             word = (word or "") + ("$()" if after else c)
@@ -139,14 +149,18 @@ def parse(text, i=0, closer=""):
         elif c == "\n":
             end_command()
             i += 1
-            for delimiter, kind in heredocs:
+            for delimiter, kind, reader in heredocs:
                 indent = r"\t*" if kind == "<<-" else ""
                 body_end = re.compile(
                     "^" + indent + re.escape(delimiter) + "$", re.MULTILINE
                 ).search(text, i)
                 if body_end:
+                    if is_bare_shell(reader):
+                        commands.append(tuple(parse(text[i : body_end.start()])[0]))
                     i = body_end.end()
             heredocs.clear()
+        elif c == "(" and word and word.endswith("="):  # an array, not a command
+            i = parse(text, i + 1, ")", heredocs)[1]
         elif c == "(":
             end_command()
             i = nested(i + 1, ")")
@@ -307,6 +321,16 @@ def shell_script(args):
     return args[i] if has_c and i < len(args) else None
 
 
+def is_bare_shell(seg):
+    """True for a shell that reads its commands from a heredoc, as in `bash <<EOF`."""
+    seg = strip_wrappers(seg)
+    return (
+        bool(seg)
+        and os.path.basename(seg[0]) in SHELLS
+        and all(arg.startswith("-") for arg in seg[1:])
+    )
+
+
 def analyze(command, cwd, depth=0):
     """Return a deny reason, or None if the command is allowed."""
     if depth > 3:
@@ -365,18 +389,13 @@ def main(raw):
         emit("deny", reason)
 
 
-def out_of_time(signum, frame):
-    raise TimeoutError
-
-
 if __name__ == "__main__":
     raw = ""
     try:
-        signal.signal(signal.SIGALRM, out_of_time)
-        signal.alarm(7)  # the harness allows 10 seconds, then lets the command run
         raw = sys.stdin.read()
         main(raw)
     except Exception:
-        # The command could not be judged: stop only what plainly reads as a push to main.
-        if re.search(r"\bgit\s+push\b[^\n\\;|&]*\b(main|master)\b", raw):
+        # The command could not be judged: stop only what plainly reads as a push to
+        # main. In the raw JSON a new line is a backslash and an n.
+        if re.search(r"(\b|\\n)git\s+push\b[^\n\\;|&]*\b(main|master)\b", raw):
             emit("deny", DENY_CRASHED)
