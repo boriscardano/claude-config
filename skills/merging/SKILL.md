@@ -27,7 +27,7 @@ The `polish` skill runs the review rounds. This skill covers what must hold befo
 - **Stop and ask instead of merging** on a failing, flaky or ambiguous check, a conflict you cannot resolve confidently, a PR materially different from its issue, anything irreversible against production data, or anything outside your scope. "Not sure" means ask (2026-09-02).
 - **Three polish rounds minimum, any PR size**: run the `polish` skill unasked after any feature or fix, 5+ rounds for 50+ files. If a PR was merged with fewer, say so (2026-08-05).
 - **Before merging, check yourself**: run the gate and start the app locally (web apps in Chrome MCP) to see the key changes work, never merge on a claim. Read the LATEST automated review comment (a green review check can still list blockers) and the worker's latest message, not only `gh pr checks` (2026-10-08).
-- **Never push to main**: branch and PR. The `git-guard.py` hook hard-denies pushes to main/master: never route around it (no `gh api`). The active local hook no longer prompts on `gh pr merge` (2026-09-02), so there the merge policy is the only gate. The sample in this repository's `hooks/` still prompts.
+- **Never push to main**: branch and PR. The `git-guard.py` hook hard-denies pushes to main/master: never route around it (no `gh api`). It does not prompt on `gh pr merge` (2026-09-02), so there the merge policy is the only gate.
 
 ## Review for minimality
 
