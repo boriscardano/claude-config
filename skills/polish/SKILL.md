@@ -17,4 +17,6 @@ Run the repository's local gate yourself after the final fixes: tests, typecheck
 
 Commit only intentional, named files on a feature branch. Push that branch and monitor CI. Address actionable CodeRabbit feedback when the repository uses it. Do not merge unless the repository's merge policy is demonstrably satisfied, including a green CI conclusion, completed polish rounds, and any required migration verification. Stop and ask the user if any gate fails, flakes, is ambiguous, or would require unsafe production action.
 
+Before you report, update the pull request text so it ends with the sections Testing, Not tested, Risk and How to revert, and write "none" where one is empty. Above them, give one record line per polish round: the round, the highest severity found and what was fixed (2026-12-24).
+
 Report the branch or PR, change size, review rounds, findings and fixes, local-gate results, CI state, and any remaining items.
