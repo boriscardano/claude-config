@@ -8,75 +8,167 @@ prompting on 2026-09-02: an agent that has finished the work, run three polish
 rounds and confirmed CI is green may merge without a confirmation. When to
 merge is now decided purely at the instruction layer (CLAUDE.md), which is
 also where the "come and ask when something is wrong or uncertain" rule lives.
-The previous prompting version is kept beside this file as git-guard.py.bak-*.
 
-Fail-open on unexpected errors (a crashing guard must not block all Bash),
-fail-closed when a push target cannot be determined.
+Blocks when a push target cannot be determined. If the guard itself crashes or
+runs out of time, it blocks only a command that plainly reads as a push to
+main or master, so a broken guard never stops every Bash call.
+
+It reads shell text, nothing more: a push inside a script, another language or
+a message to another terminal passes.
 """
 
 import json
 import os
 import re
-import shlex
+import signal
 import subprocess
 import sys
 
 PROTECTED = {"main", "master"}
 WRAPPERS = {"sudo", "command", "env", "nohup", "time", "timeout", "caffeinate", "xargs"}
 SHELLS = {"bash", "sh", "zsh", "dash", "fish"}
+KEYWORDS = {"if", "then", "elif", "else", "while", "until", "do", "{", "!"}
 GIT_VALUE_OPTS = {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path"}
 
 
-def tokenize(command):
-    lex = shlex.shlex(command, posix=True, punctuation_chars=True)
-    lex.whitespace_split = True
-    try:
-        return list(lex)
-    except ValueError:
-        return command.split()
+PLAIN = re.compile(r"[^\s\\'\"`$()|;&<>#]+")
+ARITHMETIC = re.compile(r"\$\(\([^\n]*?\)\)")
+REDIRECT = re.compile(r"<<<|<<-?|&?[<>]+[&|]?")
 
 
-def split_segments(tokens):
-    """Split a token stream into simple commands on shell operators."""
-    segments, current = [], []
-    for tok in tokens:
-        if re.fullmatch(r"[|;&()]+", tok):
-            if current:
-                segments.append(current)
-            current = []
-        else:
-            current.append(tok)
-    if current:
-        segments.append(current)
-    return segments
+def parse(text, i=0, closer=""):
+    """Split shell text into simple commands. Returns (commands, end position).
 
+    A command is a list of words without quotes, redirects and heredoc bodies.
+    The commands of a nested shell, as in ( ), $( ) or backticks, come as a tuple.
+    """
+    commands, words, heredocs = [], [], []
+    word = redirect = None
 
-def strip_redirects(seg):
-    """Drop redirections: `> file`, `2>&1`, `< in` and fd digits before them."""
-    is_redirect = lambda t: bool(re.fullmatch(r"[<>&]+", t)) and (">" in t or "<" in t)
-    out, i = [], 0
-    while i < len(seg):
-        tok = seg[i]
-        if is_redirect(tok):
-            i += 2  # skip operator and its target
-            continue
-        if tok.isdigit() and i + 1 < len(seg) and is_redirect(seg[i + 1]):
-            i += 1  # fd number in front of a redirect (2>&1)
-            continue
-        out.append(tok)
-        i += 1
-    return out
+    def end_word():
+        nonlocal word, redirect
+        if word is None:
+            return
+        if redirect is None:
+            words.append(word)
+        elif redirect in ("<<", "<<-"):
+            heredocs.append((word, redirect))
+        word = redirect = None
+
+    def end_command():
+        nonlocal words, redirect
+        end_word()
+        if words:
+            commands.append(words)
+        words, redirect = [], None
+
+    def nested(start, end):
+        """Parse a nested shell and return the position after it."""
+        inner, after = parse(text, start, end)
+        if inner:
+            commands.append(tuple(inner))
+        return after
+
+    def substitution(i):
+        """Position after a $(...) or backtick at i, or None if there is none."""
+        arithmetic = ARITHMETIC.match(text, i)
+        if arithmetic:
+            return arithmetic.end()
+        if text.startswith("$(", i):
+            return nested(i + 2, ")")
+        if text[i] == "`":
+            return nested(i + 1, "`")
+        return None
+
+    while i < len(text):
+        c = text[i]
+        plain = PLAIN.match(text, i)
+        if plain:
+            word = (word or "") + plain.group()
+            i = plain.end()
+        elif c == closer:
+            end_command()
+            return commands, i + 1
+        elif c == "\\":
+            if text[i + 1 : i + 2] != "\n":  # else a line continuation
+                word = (word or "") + text[i + 1 : i + 2]
+            i += 2
+        elif c == "'":
+            end = text.find("'", i + 1)
+            end = len(text) if end < 0 else end
+            word = (word or "") + text[i + 1 : end]
+            i = end + 1
+        elif c == '"':
+            i += 1
+            chunks = [word or ""]
+            while i < len(text) and text[i] != '"':
+                after = substitution(i)
+                if after:
+                    chunks.append("$()")
+                    i = after
+                elif text[i] == "\\":
+                    chunks.append(text[i + 1 : i + 2])
+                    i += 2
+                else:
+                    chunks.append(text[i])
+                    i += 1
+            word = "".join(chunks)
+            i += 1
+        elif c in "$`":
+            after = substitution(i)
+            word = (word or "") + ("$()" if after else c)
+            i = after or i + 1
+        elif c == "#":
+            if word is None:  # a comment
+                end = text.find("\n", i)
+                i = len(text) if end < 0 else end
+            else:
+                word += c
+                i += 1
+        elif c in "<>" or text.startswith(("&>", "&<"), i):
+            if word and word.isdigit():
+                word = None  # fd number in front of a redirect (2>&1)
+            end_word()
+            operator = REDIRECT.match(text, i)
+            i = operator.end()
+            if text.startswith("(", i):  # process substitution, <(...)
+                i = nested(i + 1, ")")
+                word = "$()"
+            else:
+                redirect = operator.group()
+        elif c == "\n":
+            end_command()
+            i += 1
+            for delimiter, kind in heredocs:
+                indent = r"\t*" if kind == "<<-" else ""
+                body_end = re.compile(
+                    "^" + indent + re.escape(delimiter) + "$", re.MULTILINE
+                ).search(text, i)
+                if body_end:
+                    i = body_end.end()
+            heredocs.clear()
+        elif c == "(":
+            end_command()
+            i = nested(i + 1, ")")
+        elif c in "|;&)":
+            end_command()
+            i += 1
+        else:  # blank
+            end_word()
+            i += 1
+    end_command()
+    return commands, i
 
 
 def strip_wrappers(seg):
-    """Drop leading VAR=val assignments and wrapper commands (sudo, env, ...)."""
+    """Drop leading keywords (then, do), VAR=val and wrappers (sudo, env, ...)."""
     seg = list(seg)
     while seg:
-        if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*=.*", seg[0]):
+        if seg[0] in KEYWORDS or re.match(r"[A-Za-z_][A-Za-z0-9_]*=", seg[0]):
             seg.pop(0)
             continue
-        if seg[0] in WRAPPERS:
-            wrapper = seg.pop(0)
+        if os.path.basename(seg[0]) in WRAPPERS:
+            wrapper = os.path.basename(seg.pop(0))
             while seg and (seg[0].startswith("-") or seg[0] == "{}"):
                 seg.pop(0)
             if (
@@ -156,6 +248,14 @@ DENY_CURRENT = (
     "This would push the current branch '%s' directly. CLAUDE.md forbids "
     "pushing to %s — create a feature branch and open a PR instead."
 )
+DENY_ALL = (
+    "`git push %s` pushes every local branch, main/master too. CLAUDE.md "
+    "forbids that. Push your feature branch by name."
+)
+DENY_CRASHED = (
+    "The push guard failed on this command, and it reads like a push to "
+    "main/master. Run the push on its own, with your feature branch by name."
+)
 DENY_UNKNOWN = (
     "Could not determine which branch this push targets (main/master must "
     "never be pushed directly). Re-run with an explicit literal refspec, "
@@ -165,13 +265,16 @@ DENY_UNKNOWN = (
 
 def push_denial(seg, cwd):
     """Return a denial reason if this segment pushes to a protected branch."""
-    if not seg or seg[0] != "git":
+    if os.path.basename(seg[0]) != "git":
         return None
     sub, args, workdir = parse_git(seg, cwd)
     if sub != "push":
         return None
     if "--dry-run" in args or "-n" in args:
         return None
+    for flag in ("--all", "--branches", "--mirror"):
+        if flag in args:
+            return DENY_ALL % flag
     positionals = [a for a in args if not a.startswith("-")]
     if "--tags" in args and len(positionals) <= 1:
         return None  # pushes tags only, not a branch
@@ -192,30 +295,45 @@ def push_denial(seg, cwd):
     return None
 
 
+def shell_script(args):
+    """The command string of `bash -c`, also written -lc or -euo pipefail -c."""
+    has_c, i = False, 0
+    while i < len(args) and args[i].startswith(("-", "+")):
+        if not args[i].startswith("--"):
+            has_c = has_c or "c" in args[i]
+            if args[i][-1] in "oO":
+                i += 1  # -o takes a value
+        i += 1
+    return args[i] if has_c and i < len(args) else None
+
+
 def analyze(command, cwd, depth=0):
     """Return a deny reason, or None if the command is allowed."""
     if depth > 3:
         return None
-    effective_cwd = cwd
-    for seg in split_segments(tokenize(command)):
-        seg = strip_wrappers(strip_redirects(seg))
+    return check(parse(command)[0], cwd, depth)
+
+
+def check(commands, cwd, depth):
+    for seg in commands:
+        if isinstance(seg, tuple):
+            reason = check(seg, cwd, depth)  # a cd in a nested shell stays there
+            if reason:
+                return reason
+            continue
+        seg = strip_wrappers(seg)
         if not seg:
             continue
-        if seg[0] == "cd":
-            effective_cwd = (
-                resolve_path(seg[1], effective_cwd)
-                if len(seg) > 1
-                else os.path.expanduser("~")
-            )
+        name = os.path.basename(seg[0])
+        if name == "cd":
+            cwd = resolve_path(seg[1], cwd) if len(seg) > 1 else os.path.expanduser("~")
             continue
-        if seg[0] in SHELLS and "-c" in seg:
-            i = seg.index("-c")
-            if i + 1 < len(seg):
-                reason = analyze(seg[i + 1], effective_cwd, depth + 1)
-                if reason:
-                    return reason
-            continue
-        reason = push_denial(seg, effective_cwd)
+        script = None
+        if name == "eval":
+            script = " ".join(seg[1:])
+        elif name in SHELLS:
+            script = shell_script(seg[1:])
+        reason = analyze(script, cwd, depth + 1) if script else push_denial(seg, cwd)
         if reason:
             return reason
     return None
@@ -235,20 +353,30 @@ def emit(decision, reason):
     )
 
 
-def main():
-    data = json.load(sys.stdin)
+def main(raw):
+    data = json.loads(raw)
     if data.get("tool_name") != "Bash":
         return
     command = (data.get("tool_input") or {}).get("command") or ""
-    if "git" not in command and "gh" not in command:
+    if "git" not in command or "push" not in command:
         return
     reason = analyze(command, data.get("cwd") or ".")
     if reason:
         emit("deny", reason)
 
 
+def out_of_time(signum, frame):
+    raise TimeoutError
+
+
 if __name__ == "__main__":
+    raw = ""
     try:
-        main()
+        signal.signal(signal.SIGALRM, out_of_time)
+        signal.alarm(7)  # the harness allows 10 seconds, then lets the command run
+        raw = sys.stdin.read()
+        main(raw)
     except Exception:
-        sys.exit(0)  # fail open: a broken guard must not block every Bash call
+        # The command could not be judged: stop only what plainly reads as a push to main.
+        if re.search(r"\bgit\s+push\b[^\n\\;|&]*\b(main|master)\b", raw):
+            emit("deny", DENY_CRASHED)
