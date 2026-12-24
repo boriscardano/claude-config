@@ -30,7 +30,7 @@ Which accounts, models and launch commands to use on Boris's machines is in `~/.
 - Before spawning and at long-work milestones, check the remaining quota and its reset time for each account you may use. The recipe is in the private file. Session token or context counters are not subscription quota.
 - If reliable quota data is unavailable, say it is unknown and never assume it is unlimited. Do not invent a usage command.
 - Near a limit, reduce concurrency, checkpoint, and use an already authorized lower-cost model or harness when suitable. The status line shows quota remaining, so a high number there is no reason to slow down.
-- **After a usage limit resets, restart from its brief every worker whose session exited during the wait**, once you have confirmed that it is gone and read its report file and `git status`, because it does not resume on its own (2026-12-24, after 27 such notices on 2026-12-23 and 2026-12-24).
+- **After a usage limit resets, restart from its brief every unfinished worker whose session exited during the wait**, once you have confirmed that it is gone and checked in its report file, `git status` and logs what it already did, because it does not resume on its own (2026-12-24, after 27 such notices on 2026-12-23 and 2026-12-24).
 - Use only the accounts the private file lists (Boris, 2026-12-17). Never use another account, incur new paid usage or route around a limit without his authority.
 
 ## Spawning
